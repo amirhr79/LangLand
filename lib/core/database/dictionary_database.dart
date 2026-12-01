@@ -17,7 +17,7 @@ class DictionaryDatabase {
   static const String assetPath = 'assets/dictionary.db.gz';
 
   /// با هر تغییر دادهٔ دیکشنری این نسخه را بالا ببرید تا استخراج دوباره انجام شود.
-  static const String dataVersion = '1';
+  static const String dataVersion = '2';
 
   static Future<DictionaryDatabase> open() async {
     final dir = await getApplicationDocumentsDirectory();

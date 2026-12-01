@@ -48,6 +48,16 @@ with open(SRC, encoding='utf-8') as f:
             if meaning not in bucket:
                 bucket.append(meaning)
 
+# واژه‌های پرکاربردی که در منبع اصلی نیستند (بررسی شده با اسکریپت واژگان رایج).
+# فقط وقتی اضافه می‌شوند که در منبع وجود نداشته باشند.
+SUPPLEMENTS = {
+    'i': 'من (ضمیر اول‌شخص مفرد)',
+    'goodbye': 'خداحافظ، بدرود',
+}
+for term, meaning in SUPPLEMENTS.items():
+    if term not in entries:
+        entries[term] = [meaning]
+
 db_path = OUT[:-3]
 if os.path.exists(db_path):
     os.remove(db_path)
