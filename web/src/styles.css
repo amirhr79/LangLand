@@ -341,12 +341,15 @@ h1, h2, h3 { margin: 0; line-height: 1.35; }
 .st-review { background: var(--primary-soft); color: var(--primary-deep); }
 .st-relearning { background: var(--red-soft); color: #b03a37; }
 .flashcard-reps, .flashcard-book { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); color: var(--muted); }
+.flashcard.revealed { justify-content: flex-start; text-align: start; }
 .flashcard-front { display: flex; flex-direction: column; align-items: center; gap: var(--s3); }
 .flashcard-hint { font-size: var(--fs-sm); color: var(--muted); }
 .flashcard h2 { font-size: var(--fs-2xl); color: var(--primary-deep); }
-.flashcard-back { width: 100%; border-top: 1px dashed var(--border); padding-top: var(--s4); }
-.flashcard-back .meaning-compact { text-align: center; font-size: var(--fs-lg); line-height: 1.8; }
-.flashcard-back .sentence { text-align: start; }
+.fc-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); width: 100%; padding-bottom: var(--s3); border-bottom: 1px solid var(--border); }
+.fc-head h2 { font-size: 1.35rem; }
+.flashcard-back { width: 100%; display: flex; flex-direction: column; gap: var(--s3); text-align: start; }
+.flashcard-back .meaning-compact { text-align: start; font-size: 1rem; line-height: 1.95; }
+.fc-sentence { font-size: 0.8rem; color: var(--muted); background: #f6f8fb; border-inline-start-color: var(--border); margin: 0; }
 .review-tip { text-align: center; font-size: var(--fs-sm); opacity: 0.85; margin-top: var(--s4); }
 .rating-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s3); margin-top: var(--s5); max-width: 560px; width: 100%; margin-inline: auto; }
 .rating-btn { position: relative; border: none; border-radius: var(--r-md); padding: 13px 6px; color: #fff; display: flex; flex-direction: column; gap: 4px; align-items: center; transition: filter 0.15s, transform 0.05s; }

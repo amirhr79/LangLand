@@ -67,16 +67,22 @@ export async function renderReview(container) {
             <span class="state-badge ${st.cls}">${st.label}</span>
             <span class="flashcard-reps">${icon('refresh', 13)} ${faDigits(word.reps ?? 0)}</span>
           </div>
-          <div class="flashcard-front">
-            <h2 dir="ltr">${escapeHtml(word.term)}</h2>
-            <button class="icon-btn" id="review-speak" aria-label="تلفظ">${icon('volume', 22)}</button>
-            ${revealed ? '' : '<span class="flashcard-hint">برای دیدن معنی لمس کنید</span>'}
-          </div>
           ${revealed ? `
+            <div class="fc-head">
+              <h2 dir="ltr">${escapeHtml(word.term)}</h2>
+              <button class="icon-btn" id="review-speak" aria-label="تلفظ">${icon('volume', 20)}</button>
+            </div>
             <div class="flashcard-back">
               ${meaningHtml(word.meaning)}
-              ${word.sentence ? `<blockquote class="sentence" dir="ltr">${escapeHtml(word.sentence)}</blockquote>` : ''}
-            </div>` : ''}
+              ${word.sentence ? `<blockquote class="sentence fc-sentence" dir="ltr">${escapeHtml(word.sentence)}</blockquote>` : ''}
+            </div>
+          ` : `
+            <div class="flashcard-front">
+              <h2 dir="ltr">${escapeHtml(word.term)}</h2>
+              <button class="icon-btn" id="review-speak" aria-label="تلفظ">${icon('volume', 22)}</button>
+              <span class="flashcard-hint">برای دیدن معنی لمس کنید</span>
+            </div>
+          `}
         </div>
         ${revealed ? `
           <div class="rating-row">
