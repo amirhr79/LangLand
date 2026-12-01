@@ -83,16 +83,32 @@ try {
   check('translate button opens dictionary sheet', sheetOpened);
   if (sheetOpened) {
     await page.screenshot({ path: `${OUT}03-dict-sheet.png` });
-    check('Persian meaning shown for selection', await page.locator('.dict-sheet .meaning-list li').count() > 0);
+    check('Persian meaning shown for selection', await page.locator('.dict-sheet .sense-tr').count() > 0);
     if (await page.locator('#sheet-save').count()) {
       await page.click('#sheet-save');
       await page.waitForTimeout(800);
       check('save to leitner button works', true);
-      // epub.js renders highlights as SVG rects in a parent-document pane
-      const highlighted = await page.evaluate(() => document.querySelectorAll('[ref="ll-saved"], .ll-saved, .epubjs-hl').length > 0);
-      check('saved word highlighted in book text', highlighted);
-      const fill = await page.evaluate(() => { const g = document.querySelector('[ref="ll-saved"], .ll-saved'); return g ? (g.getAttribute('fill') || '').toLowerCase() : ''; });
-      check('highlight is clean purple', fill.includes('8b5cf6'));
+      // saved word must be TEXT-colored (CSS Custom Highlight API), not a background box
+      let colored = false, colorOk = false;
+      for (const f of page.frames().filter((f) => f !== page.mainFrame())) {
+        try {
+          const res = await f.evaluate(() => {
+            const has = !!(window.CSS && window.CSS.highlights && window.CSS.highlights.has('ll-saved'));
+            const ranges = has ? window.CSS.highlights.get('ll-saved').size : 0;
+            const spans = document.querySelectorAll('span.ll-word').length;
+            let css = '';
+            document.querySelectorAll('style').forEach((s) => { if (s.textContent.includes('ll-saved')) css += s.textContent; });
+            return { has, ranges, spans, css };
+          });
+          if ((res.has && res.ranges > 0) || res.spans > 0) colored = true;
+          if (/7c3aed|a78bfa/i.test(res.css)) colorOk = true;
+          if (colored) break;
+        } catch { /* ignore */ }
+      }
+      check('saved word text is colored (no highlight box)', colored);
+      check('word color is purple', colorOk);
+      const noBox = await page.evaluate(() => document.querySelectorAll('[ref="ll-saved"], .epubjs-hl').length === 0);
+      check('no background highlight box drawn', noBox);
       await page.screenshot({ path: `${OUT}03b-highlight.png` });
     }
   }

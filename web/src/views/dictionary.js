@@ -5,7 +5,7 @@ import { speak } from '../lib/tts.js';
 import { icon } from '../components/icons.js';
 import { toast, escapeHtml, emptyState } from '../components/ui.js';
 import { normalizeTerm, faDigits } from '../lib/text.js';
-import { sensesHtml, entryHeadHtml } from '../components/senses.js';
+import { sensesHtml, entryHeadHtml, bindSenseExpanders } from '../components/senses.js';
 
 const SUGGESTIONS = ['look after', 'give up', 'once upon a time', 'curious', 'journey', 'whisper'];
 
@@ -56,6 +56,7 @@ export async function renderDictionary(container) {
       </div>`).join('') +
       (lookup.notFound.length ? `<div class="chips not-found">${lookup.notFound.map((w) => `<span class="chip chip-muted" dir="ltr">${escapeHtml(w)}</span>`).join('')}</div>` : '');
 
+    bindSenseExpanders(results);
     results.querySelectorAll('[data-speak]').forEach((btn) => btn.addEventListener('click', () => {
       if (!speak(btn.dataset.speak)) toast('تلفظ در دسترس نیست', 'error');
     }));

@@ -7,15 +7,13 @@ import { speak } from '../lib/tts.js';
 import { icon } from '../components/icons.js';
 import { openSheet, toast, escapeHtml, confirmDialog } from '../components/ui.js';
 import { openWordDetail } from '../components/wordDetail.js';
-import { sensesHtml, entryHeadHtml } from '../components/senses.js';
+import { sensesHtml, entryHeadHtml, bindSenseExpanders, meaningHtml } from '../components/senses.js';
 
 const THEMES = {
   light: { bg: '#FFFFFF', fg: '#1A1A1A' },
   sepia: { bg: '#FBF0D9', fg: '#3B2F2F' },
   dark: { bg: '#121212', fg: '#DDDDDD' },
 };
-// هایلایت بنفشِ تمیز — بدون کادر، با گوشه‌های گرد (استایل rect در styles.css).
-const HIGHLIGHT = { fill: '#8B5CF6', 'fill-opacity': '0.32', 'mix-blend-mode': 'multiply', stroke: 'none' };
 
 function mapFlow(flow) {
   return flow === 'scrolled' ? 'scrolled-doc' : 'paginated';
@@ -27,7 +25,6 @@ function pageTextOf(contents) {
   return paras?.length ? Array.from(paras).map((p) => p.innerText).join(' ') : (doc?.body?.innerText || '');
 }
 
-// واژهٔ زیر نقطهٔ لمس را با گسترش به مرز واژه پیدا می‌کند.
 function wordAtPoint(contents, x, y) {
   const doc = contents.document;
   let caret = null;
@@ -110,6 +107,13 @@ export async function renderReader(container, bookId) {
     pendingSelection = null;
   }
 
+  function clearSelections() {
+    if (!rendition) return;
+    for (const c of rendition.getContents()) {
+      try { c.window.getSelection().removeAllRanges(); } catch { /* ignore */ }
+    }
+  }
+
   function showToolbar(contents, cfiRange) {
     let range = null;
     try { range = contents.range(cfiRange); } catch { /* ignore */ }
@@ -138,22 +142,59 @@ export async function renderReader(container, bookId) {
       body: { 'font-family': 'Georgia, "Times New Roman", serif !important', 'line-height': '1.7 !important', background: `${t.bg} !important`, color: `${t.fg} !important` },
       p: { margin: '0 0 0.9em !important' },
       a: { color: 'inherit !important' },
-      '::selection': { background: 'rgba(139, 92, 246, 0.28)' },
+      '::selection': { background: 'rgba(124, 58, 237, 0.22)' },
     });
     rendition.themes.select('ll');
     rendition.themes.fontSize(`${store.settings.readerFontSize}px`);
   }
 
-  function highlightWord(word) {
-    if (!word.cfi || !rendition) return;
+  // ---- رنگی‌کردن خودِ واژه (بدون هایلایت/پس‌زمینه) ----
+  // از CSS Custom Highlight API استفاده می‌کنیم: فقط color روی ::highlight اعمال می‌شود.
+  function wordColor() {
+    return store.settings.readerTheme === 'dark' ? '#A78BFA' : '#7C3AED';
+  }
+  function injectWordColorCss(contents) {
     try {
-      rendition.annotations.remove(word.cfi, 'highlight');
-      rendition.annotations.highlight(word.cfi, { wordId: word.id }, null, 'll-saved', HIGHLIGHT);
+      contents.addStylesheetCss(`::highlight(ll-saved){color:${wordColor()};}span.ll-word{color:${wordColor()};}`, 'll-word-color');
     } catch { /* ignore */ }
   }
-
-  function applyHighlights() {
-    for (const w of words) highlightWord(w);
+  function unwrapWords(doc) {
+    doc.querySelectorAll('span.ll-word').forEach((span) => {
+      const parent = span.parentNode;
+      while (span.firstChild) parent.insertBefore(span.firstChild, span);
+      parent.removeChild(span);
+      parent.normalize();
+    });
+  }
+  function applyWordColors() {
+    if (!rendition) return;
+    for (const contents of rendition.getContents()) {
+      const win = contents.window, doc = contents.document;
+      if (!win || !doc) continue;
+      injectWordColorCss(contents);
+      if (win.CSS && win.CSS.highlights && win.Highlight) {
+        const hl = new win.Highlight();
+        for (const w of words) {
+          if (!w.cfi) continue;
+          try { const r = contents.range(w.cfi); if (r) hl.add(r); } catch { /* other section */ }
+        }
+        win.CSS.highlights.set('ll-saved', hl);
+      } else {
+        // fallback برای مرورگرهای قدیمی: پیچیدن واژه در span رنگی
+        unwrapWords(doc);
+        for (const w of words) {
+          if (!w.cfi) continue;
+          try {
+            const r = contents.range(w.cfi);
+            if (!r) continue;
+            const span = doc.createElement('span');
+            span.className = 'll-word';
+            span.dataset.wordId = String(w.id);
+            r.surroundContents(span);
+          } catch { /* ignore */ }
+        }
+      }
+    }
   }
 
   function scheduleSave() {
@@ -165,11 +206,12 @@ export async function renderReader(container, bookId) {
 
   function openSelectionSheet({ text, cfi, sentence }) {
     hideToolbar();
+    clearSelections();
     activeSheet?.close();
     const body = document.createElement('div');
     body.className = 'dict-sheet';
     body.innerHTML = `<div class="loading">${icon('search', 18)} در حال جستجو…</div>`;
-    const sheet = openSheet({ title: text.length > 40 ? text.slice(0, 40) + '…' : text, body, className: 'dict-sheet-panel' });
+    const sheet = openSheet({ title: 'ترجمه', body, className: 'dict-sheet-panel' });
     activeSheet = sheet;
 
     dictionaryLookup(text).then(async (lookup) => {
@@ -187,6 +229,7 @@ export async function renderReader(container, bookId) {
             ? `<button class="btn btn-danger" id="sheet-remove">${icon('trash', 18)} حذف از لایتنر</button>`
             : `<button class="btn btn-primary" id="sheet-save" ${lookup.entries.length ? '' : 'disabled'}>${icon('plus', 18)} افزودن به لایتنر</button>`}
         </div>`;
+      bindSenseExpanders(body);
       body.querySelector('#sheet-speak').addEventListener('click', () => { if (!speak(text)) toast('تلفظ در دسترس نیست', 'error'); });
       body.querySelector('#sheet-save')?.addEventListener('click', async () => {
         const now = Date.now();
@@ -197,14 +240,14 @@ export async function renderReader(container, bookId) {
         });
         words = words.filter((w) => w.id !== word.id);
         words.push(word);
-        highlightWord(word);
+        applyWordColors();
         toast('به لایتنر اضافه شد');
         sheet.close();
       });
       body.querySelector('#sheet-remove')?.addEventListener('click', async () => {
         await deleteWord(existing.id);
         words = words.filter((w) => w.id !== existing.id);
-        try { rendition.annotations.remove(existing.cfi, 'highlight'); } catch { /* ignore */ }
+        applyWordColors();
         toast('از لایتنر حذف شد');
         sheet.close();
       });
@@ -222,7 +265,7 @@ export async function renderReader(container, bookId) {
     body.className = 'dict-sheet';
     body.innerHTML = `
       <div class="dict-sheet-term" dir="ltr">${escapeHtml(word.term)}</div>
-      <ul class="meaning-list">${word.meaning.split('،').map((m) => m.trim()).filter(Boolean).map((m) => `<li>${escapeHtml(m)}</li>`).join('') || '<li class="muted">معنی ثبت نشده</li>'}</ul>
+      ${meaningHtml(word.meaning)}
       ${word.sentence ? `<blockquote class="sentence" dir="ltr">${escapeHtml(word.sentence)}</blockquote>` : ''}
       <div class="btn-row dict-sheet-actions">
         <button class="icon-btn" id="saved-speak" aria-label="تلفظ">${icon('volume', 20)}</button>
@@ -234,14 +277,14 @@ export async function renderReader(container, bookId) {
     body.querySelector('#saved-speak').addEventListener('click', () => speak(word.term));
     body.querySelector('#saved-edit').addEventListener('click', () => {
       sheet.close();
-      openWordDetail(word.id, { onChange: async () => { words = await wordsForBook(bookId); applyHighlights(); } });
+      openWordDetail(word.id, { onChange: async () => { words = await wordsForBook(bookId); applyWordColors(); } });
     });
     body.querySelector('#saved-delete').addEventListener('click', async () => {
       const ok = await confirmDialog(`واژهٔ «${word.term}» حذف شود؟`, { danger: true });
       if (ok) {
         await deleteWord(word.id);
         words = words.filter((w) => w.id !== word.id);
-        try { rendition.annotations.remove(word.cfi, 'highlight'); } catch { /* ignore */ }
+        applyWordColors();
         toast('واژه حذف شد');
         sheet.close();
       }
@@ -325,6 +368,7 @@ export async function renderReader(container, bookId) {
       updateSetting('readerTheme', btn.dataset.theme);
       body.querySelectorAll('[data-theme]').forEach((b) => b.classList.toggle('active', b === btn));
       applyTheme();
+      applyWordColors();
     }));
     body.querySelectorAll('[data-flow]').forEach((btn) => btn.addEventListener('click', () => {
       updateSetting('readerFlow', btn.dataset.flow);
@@ -333,7 +377,6 @@ export async function renderReader(container, bookId) {
     }));
   }
 
-  // ---- دکمه‌های منوی انتخاب ----
   container.querySelector('#sel-copy').addEventListener('click', async () => {
     const text = pendingSelection?.text;
     if (!text) return;
@@ -347,6 +390,7 @@ export async function renderReader(container, bookId) {
       ta.remove();
     }
     hideToolbar();
+    clearSelections();
   });
   container.querySelector('#sel-translate').addEventListener('click', () => {
     if (pendingSelection) openSelectionSheet(pendingSelection);
@@ -368,7 +412,6 @@ export async function renderReader(container, bookId) {
     });
     applyTheme();
 
-    // انتخاب متن → فقط منوی کوچک (کپی/ترجمه) نشان بده، نه باز کردن خودکار شیت.
     rendition.on('selected', (cfiRange, contents) => {
       const selection = contents?.window?.getSelection?.();
       const text = selection?.toString().trim();
@@ -379,11 +422,10 @@ export async function renderReader(container, bookId) {
       showToolbar(contents, cfiRange);
     });
 
-    // لمس تک‌واژه → باز کردن همان واژه؛ اگر انتخابی فعال است فقط منو بسته شود.
     rendition.on('click', (event, contents) => {
       if (event?.target?.closest?.('a')) return;
       const sel = contents?.window?.getSelection?.();
-      if (sel && !sel.isCollapsed && sel.toString().trim()) return; // انتخاب فعال → منو
+      if (sel && !sel.isCollapsed && sel.toString().trim()) return;
       if (!toolbar.hidden) { hideToolbar(); return; }
       const hit = wordAtPoint(contents, event.clientX, event.clientY);
       if (!hit) return;
@@ -408,12 +450,12 @@ export async function renderReader(container, bookId) {
       const chapter = epub.navigation?.toc?.find((t) => t.href && href && t.href.split('#')[0] === href.split('#')[0]);
       chapterLabel.textContent = chapter?.label?.trim() || '';
       scheduleSave();
-      applyHighlights();
+      applyWordColors();
     });
-    rendition.on('rendered', () => applyHighlights());
+    rendition.on('rendered', () => applyWordColors());
 
     await rendition.display(book.lastCfi || undefined);
-    applyHighlights();
+    applyWordColors();
 
     if (!book.locations) {
       epub.locations.generate(1024).then(() => {

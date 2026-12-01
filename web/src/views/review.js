@@ -1,7 +1,8 @@
 import { dueWords, updateWord, addReview, deleteWord, getWord, getBook } from '../lib/db.js';
 import { navigate } from '../lib/store.js';
 import { review, previewIntervals, Rating, State, RATING_META } from '../lib/fsrs.js';
-import { formatInterval, faDigits, meaningLines } from '../lib/text.js';
+import { formatInterval, faDigits } from '../lib/text.js';
+import { meaningHtml } from '../components/senses.js';
 import { speak } from '../lib/tts.js';
 import { icon } from '../components/icons.js';
 import { toast, escapeHtml, emptyState, confirmDialog } from '../components/ui.js';
@@ -73,7 +74,7 @@ export async function renderReview(container) {
           </div>
           ${revealed ? `
             <div class="flashcard-back">
-              <ul class="meaning-list">${meaningLines(word.meaning).map((m) => `<li>${escapeHtml(m)}</li>`).join('') || '<li class="muted">معنی ثبت نشده</li>'}</ul>
+              ${meaningHtml(word.meaning)}
               ${word.sentence ? `<blockquote class="sentence" dir="ltr">${escapeHtml(word.sentence)}</blockquote>` : ''}
             </div>` : ''}
         </div>

@@ -1,7 +1,8 @@
 import { getWord, getBook, updateWord, deleteWord } from '../lib/db.js';
 import { navigate } from '../lib/store.js';
 import { speak } from '../lib/tts.js';
-import { normalizeTerm, dueLabel, faDigits, meaningLines } from '../lib/text.js';
+import { normalizeTerm, dueLabel, faDigits } from '../lib/text.js';
+import { meaningHtml } from './senses.js';
 import { State } from '../lib/fsrs.js';
 import { icon } from './icons.js';
 import { openModal, confirmDialog, toast, escapeHtml } from './ui.js';
@@ -20,7 +21,7 @@ export async function openWordDetail(wordId, { onChange, onDelete } = {}) {
       <h2 dir="ltr">${escapeHtml(word.term)}</h2>
       <button class="icon-btn" data-speak aria-label="تلفظ">${icon('volume', 20)}</button>
     </div>
-    <ul class="meaning-list">${meaningLines(word.meaning).map((m) => `<li>${escapeHtml(m)}</li>`).join('') || '<li class="muted">معنی ثبت نشده</li>'}</ul>
+    ${meaningHtml(word.meaning)}
     ${word.sentence ? `<blockquote class="sentence" dir="ltr">${escapeHtml(word.sentence)}</blockquote>` : ''}
     ${book ? `<p class="muted small">${icon('book', 14)} ${escapeHtml(book.title)}</p>` : ''}
     <div class="fsrs-stats">
