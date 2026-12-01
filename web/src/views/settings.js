@@ -71,9 +71,10 @@ export async function renderSettings(container) {
 
       <section class="settings-card about">
         <img src="${iconUrl}" alt="زبان‌لند" class="about-icon" />
-        <h3>زبان‌لند · نسخهٔ وب ۱٫۰</h3>
+        <h3>زبان‌لند · نسخهٔ وب ۱٫۱</h3>
         <p class="muted small">یادگیری انگلیسی با کتاب خواندن — کاملاً آفلاین.</p>
-        <p class="muted small">دیکشنری: English-Persian-Kindle-Custom-Dictionary (رایگان) · زمان‌بندی: FSRS · کتاب‌خوان: epub.js · قلم: وزیرمتن</p>
+        <p class="muted small">دیکشنری: فرهنگ انگلیسی–فارسی آریانپور (Aryanpour) · زمان‌بندی: FSRS · کتاب‌خوان: epub.js · قلم: وزیرمتن</p>
+        <p class="muted small">منبع دیکشنری: ilius/aryanpour-tei · ویرایش ۲۰۲۶٫۱۱ · پروانهٔ CC BY-SA 3.0</p>
         <p class="muted small">${faDigits(words.length)} واژه · ${faDigits(books.length)} کتاب · ${store.dictReady ? faDigits(store.dictCount.toLocaleString('en-US')) + ' مدخل دیکشنری' : ''}</p>
       </section>
     </div>`;

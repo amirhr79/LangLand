@@ -4,7 +4,8 @@ import { store } from '../lib/store.js';
 import { speak } from '../lib/tts.js';
 import { icon } from '../components/icons.js';
 import { toast, escapeHtml, emptyState } from '../components/ui.js';
-import { meaningLines, normalizeTerm, faDigits } from '../lib/text.js';
+import { normalizeTerm, faDigits } from '../lib/text.js';
+import { sensesHtml, entryHeadHtml } from '../components/senses.js';
 
 const SUGGESTIONS = ['look after', 'give up', 'once upon a time', 'curious', 'journey', 'whisper'];
 
@@ -45,13 +46,13 @@ export async function renderDictionary(container) {
     results.innerHTML = lookup.entries.map((entry) => `
       <div class="entry-card" data-term="${escapeHtml(entry.term)}">
         <div class="entry-head">
-          <h3 dir="ltr">${escapeHtml(entry.term)}</h3>
+          ${entryHeadHtml(entry)}
           <div class="entry-actions">
             <button class="icon-btn" data-speak="${escapeHtml(entry.term)}" aria-label="تلفظ">${icon('volume', 18)}</button>
             <button class="btn btn-small btn-primary" data-add="${escapeHtml(entry.term)}">${icon('plus', 16)} لایتنر</button>
           </div>
         </div>
-        <ul class="meaning-list">${meaningLines(entry.meaning).map((m) => `<li>${escapeHtml(m)}</li>`).join('')}</ul>
+        ${sensesHtml(entry.senses)}
       </div>`).join('') +
       (lookup.notFound.length ? `<div class="chips not-found">${lookup.notFound.map((w) => `<span class="chip chip-muted" dir="ltr">${escapeHtml(w)}</span>`).join('')}</div>` : '');
 

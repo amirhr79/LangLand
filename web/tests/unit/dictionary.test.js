@@ -2,72 +2,75 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'fflate';
-import { createRequire } from 'node:module';
+import { createDict } from '../../src/lib/dictCore.js';
 import { normalizeTerm, stemCandidates } from '../../src/lib/text.js';
 
-const require = createRequire(import.meta.url);
-const initSqlJs = require('sql.js');
+let dict;
 
-let db;
-let exactStmt;
-
-test.before(async () => {
-  const SQL = await initSqlJs({ locateFile: (f) => require.resolve(`sql.js/dist/${f}`) });
-  const compressed = readFileSync(new URL('../../../assets/dictionary.db.gz', import.meta.url));
-  db = new SQL.Database(gunzipSync(compressed));
-  exactStmt = db.prepare('SELECT meaning FROM entries WHERE term = ?');
+test.before(() => {
+  const compressed = readFileSync(new URL('../../../assets/dictionary.ll.gz', import.meta.url));
+  dict = createDict(gunzipSync(compressed));
 });
 
-test.after(() => { db?.close(); });
-
-function exact(term) {
-  exactStmt.bind([term]);
-  let meaning = null;
-  if (exactStmt.step()) meaning = exactStmt.getAsObject().meaning;
-  exactStmt.reset();
-  return meaning;
-}
-
-function lookupWord(word) {
-  const direct = exact(word);
-  if (direct != null) return { term: word, meaning: direct };
-  for (const c of stemCandidates(word)) {
-    const m = exact(c);
-    if (m != null) return { term: c, meaning: m };
-  }
-  return null;
-}
-
 test('dictionary has expected entry count', () => {
-  const count = db.exec('SELECT COUNT(*) FROM entries')[0].values[0][0];
-  assert.ok(count > 240000, `count=${count}`);
+  assert.ok(dict.entryCount > 70000, `entries=${dict.entryCount}`);
+  assert.ok(dict.phraseCount > 5000, `phrases=${dict.phraseCount}`);
 });
 
 test('exact phrase look after', () => {
-  assert.ok(exact('look after'));
+  const r = dict.lookup('look after');
+  assert.equal(r.entries.length, 1);
+  assert.equal(r.entries[0].kind, 'phrase');
+  assert.ok(r.entries[0].meaning.includes('پرستاری'));
 });
 
-test('supplemented pronoun i and goodbye', () => {
-  assert.ok(exact('i'));
-  assert.ok(exact('goodbye'));
+test('pronoun I resolves to من (not roman numeral)', () => {
+  const r = dict.lookup('I');
+  assert.equal(r.entries.length, 1);
+  assert.ok(r.entries[0].meaning.includes('من'));
+  assert.ok(r.entries[0].senses[0].g.includes('ضمیر'));
+});
+
+test('visitor has noun POS and correct meaning', () => {
+  const r = dict.lookup('visitor');
+  assert.equal(r.entries.length, 1);
+  assert.ok(r.entries[0].senses[0].g.includes('اسم'));
+  assert.ok(r.entries[0].meaning.includes('بازدید'));
+});
+
+test('goodbye and curious present', () => {
+  assert.ok(dict.lookup('goodbye').entries.length);
+  assert.ok(dict.lookup('curious').entries.length);
 });
 
 test('inflected form went resolves (direct or stem)', () => {
-  const entry = lookupWord(normalizeTerm('went'));
-  assert.ok(entry);
-  assert.ok(entry.meaning.length > 0);
-  assert.ok(['went', 'go'].includes(entry.term));
+  const r = dict.lookup(normalizeTerm('went'));
+  assert.ok(r.entries.length);
+  assert.ok(['went', 'go'].includes(r.entries[0].term));
 });
 
-test('stem fallback for a missing inflection', () => {
-  // واژه‌ای که شکل صرفی‌اش در منبع نیست باید به ریشه برسد
-  const candidates = stemCandidates('running');
-  assert.ok(candidates.includes('run'));
-  const entry = lookupWord('running');
-  assert.ok(entry, 'running should resolve');
+test('stem fallback for running', () => {
+  assert.ok(stemCandidates('running').includes('run'));
+  const r = dict.lookup('running');
+  assert.ok(r.entries.length, 'running should resolve');
 });
 
 test('multiword split finds each word', () => {
-  const parts = normalizeTerm('curious visitor').split(/\s+/);
-  for (const p of parts) assert.ok(lookupWord(p), `missing ${p}`);
+  const r = dict.lookup('curious visitor');
+  assert.equal(r.notFound.length, 0);
+  assert.ok(r.entries.length >= 2);
+});
+
+test('inflected phrase looked after resolves to look after', () => {
+  const r = dict.lookup('looked after');
+  assert.ok(r.entries.length);
+  assert.equal(r.entries[0].kind, 'phrase');
+});
+
+test('structured senses carry POS and multiple translations', () => {
+  const r = dict.lookup('water');
+  const e = r.entries[0];
+  assert.ok(Array.isArray(e.senses));
+  assert.ok(e.senses[0].tr.length >= 1);
+  assert.ok(e.pron.length > 0);
 });

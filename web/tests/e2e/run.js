@@ -40,8 +40,8 @@ try {
   await page.waitForTimeout(1800);
   await page.screenshot({ path: `${OUT}02-reader.png` });
 
-  // select the word "visitor" inside the epub iframe and trigger epub.js selection
-  let selected = false;
+  // select the word "visitor" → floating copy/translate toolbar, NOT an auto-opened sheet
+  let toolbarShown = false;
   const frames = page.frames().filter((f) => f !== page.mainFrame());
   for (const frame of frames) {
     try {
@@ -57,37 +57,71 @@ try {
             const sel = window.getSelection();
             sel.removeAllRanges();
             sel.addRange(range);
-            document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
             return true;
           }
         }
         return false;
       });
-      if (found) { await page.waitForTimeout(900); selected = await page.locator('.dict-sheet-panel').count() > 0; if (selected) break; }
+      if (found) {
+        await page.waitForTimeout(800);
+        toolbarShown = await page.evaluate(() => { const t = document.getElementById('sel-toolbar'); return !!t && !t.hidden; });
+        if (toolbarShown) break;
+      }
     } catch { /* cross-origin frame */ }
   }
-  check('word selection opens dictionary sheet', selected);
-  if (selected) {
+  check('selection shows floating copy/translate toolbar', toolbarShown);
+  check('translation sheet NOT auto-opened mid-selection', await page.locator('.dict-sheet-panel').count() === 0);
+  await page.screenshot({ path: `${OUT}03-selection-toolbar.png` });
+
+  // tap "translate" → dictionary sheet with structured meaning
+  let sheetOpened = false;
+  if (toolbarShown) {
+    await page.click('#sel-translate');
+    await page.waitForSelector('.dict-sheet-panel', { timeout: 10000 }).catch(() => {});
+    sheetOpened = await page.locator('.dict-sheet-panel').count() > 0;
+  }
+  check('translate button opens dictionary sheet', sheetOpened);
+  if (sheetOpened) {
     await page.screenshot({ path: `${OUT}03-dict-sheet.png` });
     check('Persian meaning shown for selection', await page.locator('.dict-sheet .meaning-list li').count() > 0);
     if (await page.locator('#sheet-save').count()) {
       await page.click('#sheet-save');
       await page.waitForTimeout(800);
       check('save to leitner button works', true);
-      // epub.js renders highlights in an SVG pane in the parent document
-      let highlighted = await page.evaluate(() => document.querySelectorAll('[ref="ll-saved"], .ll-saved, .epubjs-hl').length > 0);
-      if (!highlighted) {
-        for (const f of page.frames().filter((f) => f !== page.mainFrame())) {
-          try {
-            const n = await f.evaluate(() => document.querySelectorAll('mark.epubjs-hl, .ll-saved, [data-epubcfi]').length);
-            if (n > 0) { highlighted = true; break; }
-          } catch { /* ignore */ }
-        }
-      }
+      // epub.js renders highlights as SVG rects in a parent-document pane
+      const highlighted = await page.evaluate(() => document.querySelectorAll('[ref="ll-saved"], .ll-saved, .epubjs-hl').length > 0);
       check('saved word highlighted in book text', highlighted);
+      const fill = await page.evaluate(() => { const g = document.querySelector('[ref="ll-saved"], .ll-saved'); return g ? (g.getAttribute('fill') || '').toLowerCase() : ''; });
+      check('highlight is clean purple', fill.includes('8b5cf6'));
       await page.screenshot({ path: `${OUT}03b-highlight.png` });
     }
   }
+
+  // single tap on a word → opens that word directly
+  let tapOpened = false;
+  for (const frame of page.frames().filter((f) => f !== page.mainFrame())) {
+    try {
+      const tapped = await frame.evaluate(() => {
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) {
+          const idx = node.textContent.indexOf('knocked');
+          if (idx >= 0) {
+            const range = document.createRange();
+            range.setStart(node, idx); range.setEnd(node, idx + 1);
+            const rect = range.getBoundingClientRect();
+            window.getSelection().removeAllRanges();
+            document.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }));
+            return true;
+          }
+        }
+        return false;
+      });
+      if (tapped) { await page.waitForTimeout(700); tapOpened = await page.locator('.dict-sheet-panel').count() > 0; if (tapOpened) break; }
+    } catch { /* ignore */ }
+  }
+  check('single tap opens that word individually', tapOpened);
+  if (tapOpened) { await page.click('.sheet-close').catch(() => {}); await page.waitForTimeout(300); }
 
   // standalone dictionary: multi-word phrase
   await gotoHash('#/dictionary', '#dict-input');

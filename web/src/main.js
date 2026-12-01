@@ -11,7 +11,7 @@ import { renderSettings } from './views/settings.js';
 import { icon } from './components/icons.js';
 import { toast } from './components/ui.js';
 import { faDigits } from './lib/text.js';
-import dictionaryUrl from '../../assets/dictionary.db.gz?url';
+import dictionaryUrl from '../../assets/dictionary.ll.gz?url';
 import iconUrl from '../../assets/icon.png?url';
 
 const app = document.getElementById('app');
