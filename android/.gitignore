@@ -1,0 +1,13 @@
+/.gradle
+/captures/
+/local.properties
+GeneratedPluginRegistrant.java
+
+# Remember to never publicly share your keystore.
+# See https://flutter.dev/to/android-deploy
+key.properties
+**/*.keystore
+**/*.jks
+
+# NOTE: gradle wrapper (gradlew, gradlew.bat, gradle-wrapper.jar) is intentionally
+# committed so the project builds without running `flutter create` first.
