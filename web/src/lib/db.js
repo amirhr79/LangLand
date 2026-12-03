@@ -157,6 +157,7 @@ export async function listReviews() {
 
 export const DEFAULT_SETTINGS = {
   readerFontSize: 18,
+  readerLineHeight: 1.7,
   readerTheme: 'sepia',
   readerFlow: 'paginated',
   desiredRetention: 0.9,
@@ -173,6 +174,7 @@ export async function loadSettings() {
   const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   return {
     readerFontSize: Number(map.readerFontSize ?? DEFAULT_SETTINGS.readerFontSize),
+    readerLineHeight: Math.min(2, Math.max(1.5, Number(map.readerLineHeight ?? DEFAULT_SETTINGS.readerLineHeight))),
     readerTheme: map.readerTheme ?? DEFAULT_SETTINGS.readerTheme,
     readerFlow: map.readerFlow ?? DEFAULT_SETTINGS.readerFlow,
     desiredRetention: Number(map.desiredRetention ?? DEFAULT_SETTINGS.desiredRetention),

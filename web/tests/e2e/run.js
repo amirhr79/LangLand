@@ -28,6 +28,8 @@ try {
   await page.waitForSelector('.app-header', { timeout: 15000 });
   await page.waitForSelector('.dict-badge.ready', { timeout: 90000 });
   check('app shell + offline dictionary ready', true);
+  check('skip-to-content link exists for keyboards', await page.locator('#skip-link').count() === 1);
+  check('empty state offers one primary add action', await page.locator('.empty-hero #import-btn').count() === 1 && await page.locator('.empty-hero #online-library-btn').count() === 1);
   await page.screenshot({ path: `${OUT}01-library.png` });
 
   // Default catalog and sample EPUBs are served from this same repository.
@@ -49,7 +51,7 @@ try {
   await gotoHash('#/library', '#import-btn');
   check('quick start checklist greets new users with three steps', await page.locator('.tour-card .tour-step').count() === 3);
   check('progress panel shows learned words, today reviews and reading amount', await page.locator('.progress-card .progress-stat').count() === 3);
-  check('progress panel suggests the next step', await page.locator('.next-step #next-step-btn').count() === 1);
+  check('continue-reading card guides where to pick up', await page.locator('.continue-card #continue-btn').count() === 1);
 
   // import sample book (auto-opens the reader)
   await page.click('#sample-btn');
@@ -91,6 +93,7 @@ try {
     } catch { /* cross-origin frame */ }
   }
   check('selection shows floating copy/translate toolbar', toolbarShown);
+  check('selection toolbar offers meaning, save and copy', await page.locator('#sel-translate').count() === 1 && await page.locator('#sel-save').count() === 1 && await page.locator('#sel-copy').count() === 1);
   check('translation sheet NOT auto-opened mid-selection', await page.locator('.dict-sheet-panel').count() === 0);
   await page.screenshot({ path: `${OUT}03-selection-toolbar.png` });
 
@@ -177,7 +180,12 @@ try {
   check('ordinary phrase lookup still works', await page.locator('.entry-card').count() > 0);
   await page.click('[data-add]');
   await page.waitForTimeout(400);
+  check('dictionary primary action is save-for-review with clear saved state', (await page.locator('[data-add]').first().textContent()).includes('ذخیره شد'));
   await page.screenshot({ path: `${OUT}04-dictionary.png` });
+
+  await gotoHash('#/library', '.progress-card');
+  check('review-due card shows words ready for review', await page.locator('.review-due-card #review-due-btn').count() === 1);
+  check('nav marks the current page for accessibility', await page.locator('.nav-btn[aria-current="page"]').count() === 1);
 
   // Select a sourced idiom in a real EPUB and verify the reader sheet includes the approximate literal gloss.
   let readerIdiomShown = false;
@@ -188,6 +196,8 @@ try {
     await tomCard.locator('[data-open-book]').waitFor({ state: 'visible', timeout: 30000 });
     await tomCard.locator('[data-open-book]').click();
     await page.waitForSelector('.reader-stage iframe', { timeout: 30000 });
+    await page.click('#reader-toc');
+    await page.waitForSelector('#reader-search', { timeout: 10000 });
     await page.click('#reader-search');
     await page.fill('#book-search-input', 'in the long run');
     await page.waitForFunction(() => [...document.querySelectorAll('.search-result')].some((result) => /in the long run/i.test(result.textContent)), null, { timeout: 30000 });
@@ -236,9 +246,11 @@ try {
   await page.screenshot({ path: `${OUT}05-leitner.png` });
   await page.click('#start-review');
   await page.waitForSelector('.flashcard', { timeout: 15000 });
+  check('flashcard shows word with its sentence before revealing meaning', await page.locator('.flashcard-front .fc-context .fc-sentence').count() > 0);
   await page.click('#flashcard');
   await page.waitForSelector('.rating-row', { timeout: 10000 });
   check('flashcard reveal + FSRS rating buttons', await page.locator('.rating-btn').count() === 4);
+  check('keyboard guide is shown in review', await page.locator('.review-keys').count() === 1);
   check('review keeps meaning with source sentence and book', await page.locator('.flashcard-back .fc-context .fc-sentence').count() > 0 && await page.locator('.flashcard-back .fc-book').count() > 0);
   await page.screenshot({ path: `${OUT}06-review.png` });
   await page.click('[data-rate="3"]');

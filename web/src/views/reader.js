@@ -74,9 +74,8 @@ export async function renderReader(container, bookId) {
         <button class="icon-btn" id="reader-back" aria-label="بازگشت">${icon('back', 22)}</button>
         <div class="reader-title"><b dir="auto">${escapeHtml(book.title)}</b><span id="reader-chapter" class="muted small"></span></div>
         <div class="reader-top-actions">
-          <button class="icon-btn" id="reader-search" aria-label="جستجو">${icon('search', 20)}</button>
-          <button class="icon-btn" id="reader-toc" aria-label="فهرست">${icon('list', 20)}</button>
-          <button class="icon-btn" id="reader-settings" aria-label="تنظیمات">${icon('font', 20)}</button>
+          <button class="icon-btn" id="reader-toc" aria-label="فهرست فصل‌ها">${icon('list', 20)}</button>
+          <button class="icon-btn" id="reader-settings" aria-label="تنظیمات ظاهر متن">${icon('font', 20)}</button>
         </div>
       </header>
       <div class="reader-stage" id="epub-stage"></div>
@@ -88,9 +87,11 @@ export async function renderReader(container, bookId) {
       </footer>
       <div class="reader-hint" id="reader-hint">${icon('sparkles', 16)} واژه را لمس کنید یا عبارت را انتخاب کنید</div>
       <div class="sel-toolbar" id="sel-toolbar" hidden dir="rtl">
-        <button class="sel-btn" id="sel-copy">${icon('copy', 16)} کپی</button>
+        <button class="sel-btn sel-btn-primary" id="sel-translate">${icon('dictionary', 16)} معنی</button>
         <span class="sel-sep"></span>
-        <button class="sel-btn sel-btn-primary" id="sel-translate">${icon('dictionary', 16)} ترجمه</button>
+        <button class="sel-btn" id="sel-save">${icon('plus', 16)} ذخیره</button>
+        <span class="sel-sep"></span>
+        <button class="sel-btn" id="sel-copy">${icon('copy', 16)} کپی</button>
       </div>
     </div>`;
 
@@ -139,7 +140,14 @@ export async function renderReader(container, bookId) {
     const t = THEMES[store.settings.readerTheme] || THEMES.sepia;
     stage.style.background = t.bg;
     rendition.themes.register('ll', {
-      body: { 'font-family': 'Georgia, "Times New Roman", serif !important', 'line-height': '1.7 !important', background: `${t.bg} !important`, color: `${t.fg} !important` },
+      body: {
+        'font-family': 'Georgia, "Times New Roman", serif !important',
+        'line-height': `${store.settings.readerLineHeight} !important`,
+        direction: 'ltr !important',
+        'text-align': 'left !important',
+        background: `${t.bg} !important`,
+        color: `${t.fg} !important`,
+      },
       p: { margin: '0 0 0.9em !important' },
       a: { color: 'inherit !important' },
       '::selection': { background: 'rgba(124, 58, 237, 0.22)' },
@@ -204,15 +212,45 @@ export async function renderReader(container, bookId) {
     }, 600);
   }
 
+  // ذخیرهٔ واژهٔ انتخاب‌شده با پیام کوتاه و امکان «برگرداندن».
+  async function saveSelectionWord({ text, cfi, sentence }, meaningOverride) {
+    const key = normalizeTerm(text);
+    const existing = await findWord(bookId, key);
+    if (existing) { toast('این واژه قبلاً ذخیره شده'); return existing; }
+    let meaning = meaningOverride;
+    if (meaning == null) {
+      const lookup = await dictionaryLookup(text);
+      meaning = lookup.entries.map((e) => e.meaning).filter(Boolean).join('، ');
+    }
+    const now = Date.now();
+    const word = await addWord({
+      bookId, term: text, lookupKey: key, meaning, sentence, bookTitle: book.title, cfi,
+      createdAt: now, state: 0, step: 0, stability: null, difficulty: null,
+      due: now, lastReview: null, reps: 0, lapses: 0, elapsedDays: 0, scheduledDays: 0,
+    });
+    words = words.filter((w) => w.id !== word.id);
+    words.push(word);
+    applyWordColors();
+    toast('به لایتنر اضافه شد', 'info', {
+      actionLabel: 'برگرداندن',
+      onAction: async () => {
+        await deleteWord(word.id);
+        words = words.filter((w) => w.id !== word.id);
+        applyWordColors();
+        toast('برگردانده شد');
+      },
+    });
+    return word;
+  }
+
   function openSelectionSheet({ text, cfi, sentence }) {
     hideToolbar();
-    clearSelections();
     activeSheet?.close();
     if (!store.settings.tourSawMeaning) updateSetting('tourSawMeaning', true);
     const body = document.createElement('div');
     body.className = 'dict-sheet';
     body.innerHTML = `<div class="loading">${icon('search', 18)} در حال جستجو…</div>`;
-    const sheet = openSheet({ title: 'ترجمه', body, className: 'dict-sheet-panel' });
+    const sheet = openSheet({ title: 'معنی', body, className: 'dict-sheet-panel', onClose: () => clearSelections() });
     activeSheet = sheet;
 
     dictionaryLookup(text).then(async (lookup) => {
@@ -233,16 +271,7 @@ export async function renderReader(container, bookId) {
       bindSenseExpanders(body);
       body.querySelector('#sheet-speak').addEventListener('click', () => { if (!speak(text)) toast('تلفظ در دسترس نیست', 'error'); });
       body.querySelector('#sheet-save')?.addEventListener('click', async () => {
-        const now = Date.now();
-        const word = await addWord({
-          bookId, term: text, lookupKey: key, meaning, sentence, bookTitle: book.title, cfi,
-          createdAt: now, state: 0, step: 0, stability: null, difficulty: null,
-          due: now, lastReview: null, reps: 0, lapses: 0, elapsedDays: 0, scheduledDays: 0,
-        });
-        words = words.filter((w) => w.id !== word.id);
-        words.push(word);
-        applyWordColors();
-        toast('به لایتنر اضافه شد');
+        await saveSelectionWord({ text, cfi, sentence }, meaning);
         sheet.close();
       });
       body.querySelector('#sheet-remove')?.addEventListener('click', async () => {
@@ -300,9 +329,11 @@ export async function renderReader(container, bookId) {
     const renderItems = (items, depth = 0) => items.map((item) => `
       <button class="toc-item" data-href="${escapeHtml(item.href)}" style="padding-inline-start:${12 + depth * 16}px">${escapeHtml(item.label?.trim() || item.href)}</button>
       ${item.subitems?.length ? renderItems(item.subitems, depth + 1) : ''}`).join('');
-    body.innerHTML = toc.length ? renderItems(toc) : '<p class="muted">فهرستی یافت نشد.</p>';
+    body.innerHTML = `<button class="btn btn-ghost btn-small toc-search-btn" id="reader-search">${icon('search', 16)} جستجو در کتاب</button>` +
+      (toc.length ? renderItems(toc) : '<p class="muted">فهرستی یافت نشد.</p>');
     const sheet = openSheet({ title: 'فهرست فصل‌ها', body });
     activeSheet = sheet;
+    body.querySelector('#reader-search').addEventListener('click', () => { sheet.close(); openSearch(); });
     body.querySelectorAll('[data-href]').forEach((btn) => btn.addEventListener('click', () => {
       rendition.display(btn.dataset.href);
       sheet.close();
@@ -351,6 +382,8 @@ export async function renderReader(container, bookId) {
     body.innerHTML = `
       <label class="range-label">اندازهٔ قلم: <b id="rs-font-val">${faDigits(store.settings.readerFontSize)}</b>
         <input type="range" id="rs-font" min="14" max="28" value="${store.settings.readerFontSize}" /></label>
+      <label class="range-label">فاصلهٔ خطوط: <b id="rs-line-val">${faDigits(store.settings.readerLineHeight.toFixed(2))}</b>
+        <input type="range" id="rs-line" min="1.5" max="2" step="0.05" value="${store.settings.readerLineHeight}" /></label>
       <div class="theme-buttons">
         ${Object.entries(THEMES).map(([id, t]) => `<button class="theme-btn ${store.settings.readerTheme === id ? 'active' : ''}" data-theme="${id}" style="background:${t.bg};color:${t.fg}">متن</button>`).join('')}
       </div>
@@ -365,6 +398,12 @@ export async function renderReader(container, bookId) {
       rendition.themes.fontSize(`${e.target.value}px`);
     });
     body.querySelector('#rs-font').addEventListener('change', (e) => updateSetting('readerFontSize', Number(e.target.value)));
+    body.querySelector('#rs-line').addEventListener('input', (e) => {
+      body.querySelector('#rs-line-val').textContent = faDigits(Number(e.target.value).toFixed(2));
+      store.settings.readerLineHeight = Number(e.target.value);
+      applyTheme();
+    });
+    body.querySelector('#rs-line').addEventListener('change', (e) => updateSetting('readerLineHeight', Number(e.target.value)));
     body.querySelectorAll('[data-theme]').forEach((btn) => btn.addEventListener('click', () => {
       updateSetting('readerTheme', btn.dataset.theme);
       body.querySelectorAll('[data-theme]').forEach((b) => b.classList.toggle('active', b === btn));
@@ -395,6 +434,17 @@ export async function renderReader(container, bookId) {
   });
   container.querySelector('#sel-translate').addEventListener('click', () => {
     if (pendingSelection) openSelectionSheet(pendingSelection);
+  });
+  container.querySelector('#sel-save').addEventListener('click', async () => {
+    const sel = pendingSelection;
+    if (!sel) return;
+    hideToolbar();
+    try {
+      await saveSelectionWord(sel);
+      clearSelections();
+    } catch (err) {
+      toast(err.message || 'خطا در ذخیرهٔ واژه', 'error');
+    }
   });
 
   try {
@@ -450,6 +500,7 @@ export async function renderReader(container, bookId) {
       const href = location?.start?.href;
       const chapter = epub.navigation?.toc?.find((t) => t.href && href && t.href.split('#')[0] === href.split('#')[0]);
       chapterLabel.textContent = chapter?.label?.trim() || '';
+      if (chapter?.label?.trim()) updateBook(bookId, { lastChapter: chapter.label.trim() }).catch(() => {});
       scheduleSave();
       applyWordColors();
     });
@@ -478,7 +529,6 @@ export async function renderReader(container, bookId) {
   container.querySelector('#reader-prev').addEventListener('click', () => rendition?.prev());
   container.querySelector('#reader-next').addEventListener('click', () => rendition?.next());
   container.querySelector('#reader-toc').addEventListener('click', openToc);
-  container.querySelector('#reader-search').addEventListener('click', openSearch);
   container.querySelector('#reader-settings').addEventListener('click', openReaderSettings);
   slider.addEventListener('input', () => {
     const pct = Number(slider.value) / 100;

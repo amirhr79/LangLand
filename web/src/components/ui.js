@@ -2,18 +2,28 @@ import { icon } from './icons.js';
 
 let toastTimer = null;
 
-export function toast(message, type = 'info') {
+// پیام کوتاه نتیجه؛ با aria-live اعلام می‌شود و می‌تواند یک اقدام «برگرداندن» داشته باشد.
+export function toast(message, type = 'info', { actionLabel, onAction } = {}) {
   let root = document.getElementById('toast-root');
   if (!root) {
     root = document.createElement('div');
     root.id = 'toast-root';
+    root.setAttribute('aria-live', 'polite');
     document.body.appendChild(root);
   }
-  root.innerHTML = `<div class="toast toast-${type}" role="status">${icon(type === 'error' ? 'info' : 'check', 18)}<span></span></div>`;
+  root.innerHTML = `<div class="toast toast-${type}" role="status">${icon(type === 'error' ? 'info' : 'check', 18)}<span></span>${actionLabel ? `<button class="toast-action" type="button"></button>` : ''}</div>`;
   root.querySelector('span').textContent = message;
+  const actionBtn = root.querySelector('.toast-action');
+  if (actionBtn) {
+    actionBtn.textContent = actionLabel;
+    actionBtn.addEventListener('click', () => {
+      root.classList.remove('show');
+      onAction?.();
+    });
+  }
   root.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => root.classList.remove('show'), 3200);
+  toastTimer = setTimeout(() => root.classList.remove('show'), actionLabel ? 6000 : 3200);
 }
 
 export function openModal({ title, body, actions = [], wide = false, onClose }) {

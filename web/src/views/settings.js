@@ -52,6 +52,9 @@ export async function renderSettings(container) {
         <label class="range-label">اندازهٔ قلم: <b id="font-val">${faDigits(s.readerFontSize)}</b>
           <input type="range" id="set-font" min="14" max="28" step="1" value="${s.readerFontSize}" />
         </label>
+        <label class="range-label">فاصلهٔ خطوط کتاب: <b id="lineheight-val">${faDigits(s.readerLineHeight.toFixed(2))}</b>
+          <input type="range" id="set-lineheight" min="1.5" max="2" step="0.05" value="${s.readerLineHeight}" />
+        </label>
         <label>پس‌زمینه
           <select id="set-theme">
             <option value="light" ${s.readerTheme === 'light' ? 'selected' : ''}>روشن</option>
@@ -129,6 +132,7 @@ export async function renderSettings(container) {
     input.addEventListener('change', () => updateSetting(key, Number(input.value)));
   };
   bindRange('#set-font', 'readerFontSize', '#font-val', (v) => faDigits(v));
+  bindRange('#set-lineheight', 'readerLineHeight', '#lineheight-val', (v) => faDigits(Number(v).toFixed(2)));
   bindRange('#set-retention', 'desiredRetention', '#retention-val', (v) => faDigits(Math.round(v * 100)) + '٪');
   bindRange('#set-rate', 'speechRate', '#rate-val', (v) => faDigits(Number(v).toFixed(2)));
   container.querySelector('#set-theme').addEventListener('change', (e) => updateSetting('readerTheme', e.target.value));
