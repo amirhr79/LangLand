@@ -1,0 +1,28 @@
+{
+  "protocol": "langland-book",
+  "version": 1,
+  "id": "pride-and-prejudice",
+  "title": "Pride and Prejudice",
+  "authors": [
+    "Jane Austen"
+  ],
+  "language": "en",
+  "description": "رمان جین آستن دربارهٔ خانوادهٔ بنت، جایگاه اجتماعی و رابطهٔ الیزابت و دارسی.",
+  "content": {
+    "format": "epub",
+    "path": "book.epub",
+    "size": 558373,
+    "sha256": "0b71e0cbe9818ed433226f56babc82231bf8f4ea532105c8430d2008a980e072"
+  },
+  "license": {
+    "id": "Project-Gutenberg-License",
+    "name": "Project Gutenberg License — public-domain original work",
+    "url": "https://www.gutenberg.org/policy/license.html",
+    "attribution": "Original work by Jane Austen (d. 1817); Project Gutenberg eBook #1342. The original work is public domain in the Netherlands; the Project Gutenberg notice in this EPUB is retained."
+  },
+  "sourceUrl": "https://www.gutenberg.org/ebooks/1342",
+  "cover": {
+    "path": "cover.jpg",
+    "sha256": "dd8f1bc421054d29ef87c24f321769e031f7c73d3c5c0cd54b3b9605d598506a"
+  }
+}

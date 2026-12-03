@@ -35,9 +35,20 @@ export function meaningHtml(meaning) {
   return `<p class="meaning-compact">${escapeHtml(m)}</p>`;
 }
 
+export function idiomDetailsHtml(entry) {
+  if (entry?.kind !== 'idiom') return '';
+  const literalLabel = entry.literalApprox ? 'ترجمهٔ واژه‌به‌واژهٔ تقریبی:' : 'ترجمهٔ تحت‌اللفظی:';
+  return `<div class="idiom-details">
+    <div><b>${literalLabel}</b> ${escapeHtml(entry.literal || '—')}</div>
+    ${entry.note ? `<div class="idiom-note">${escapeHtml(entry.note)}</div>` : ''}
+  </div>`;
+}
+
 export function entryHeadHtml(entry) {
   const pron = entry.pron ? `<span class="entry-pron" dir="ltr">/${escapeHtml(entry.pron)}/</span>` : '';
-  const kind = entry.kind === 'phrase' ? '<span class="phrase-tag">عبارت</span>' : '';
-  const via = entry.via ? `<span class="via-tag">از ${escapeHtml(entry.via)}</span>` : '';
+  const kind = entry.kind === 'idiom'
+    ? '<span class="phrase-tag idiom-tag">اصطلاح</span>'
+    : entry.kind === 'phrase' ? '<span class="phrase-tag">عبارت</span>' : '';
+  const via = entry.via ? `<span class="via-tag">در متن: ${escapeHtml(entry.via)}</span>` : '';
   return `<div class="entry-head-line"><span class="entry-term" dir="ltr">${escapeHtml(entry.display || entry.term)}</span>${pron}${kind}${via}</div>`;
 }

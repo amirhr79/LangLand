@@ -32,6 +32,7 @@ export const IRREGULARS = {
   goes: 'go', went: 'go', gone: 'go',
   says: 'say', said: 'say',
   made: 'make',
+  broke: 'break', broken: 'break',
   saw: 'see', seen: 'see',
   took: 'take', taken: 'take',
   came: 'come',

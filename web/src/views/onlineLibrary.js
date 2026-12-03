@@ -1,0 +1,189 @@
+import { listBooks } from '../lib/db.js';
+import { navigate } from '../lib/store.js';
+import { icon } from '../components/icons.js';
+import { emptyState, escapeHtml, toast } from '../components/ui.js';
+import { faDigits } from '../lib/text.js';
+import { downloadCatalogEpub, fetchCatalog, getCatalogUrl } from '../lib/catalog.js';
+
+function formatDate(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium' }).format(date);
+}
+
+function formatBytes(bytes) {
+  if (bytes < 1024 * 1024) return `${faDigits(Math.max(1, Math.round(bytes / 1024)))} کیلوبایت`;
+  return `${faDigits((bytes / (1024 * 1024)).toFixed(1))} مگابایت`;
+}
+
+function getCoverUrl(catalogUrl, path) {
+  if (!path) return '';
+  try {
+    const base = new URL(catalogUrl);
+    const resolved = new URL(path, base);
+    if (resolved.origin !== base.origin) return '';
+    return resolved.href;
+  } catch {
+    return '';
+  }
+}
+
+export function renderOnlineLibrary(container) {
+  let disposed = false;
+  let catalog = null;
+  let catalogUrl = getCatalogUrl();
+  let entries = [];
+  let localBooks = [];
+  let loadController = null;
+  const downloadControllers = new Map();
+
+  container.innerHTML = `
+    <div class="page online-library-page">
+      <div class="page-head online-library-head">
+        <div class="online-library-title">
+          <button class="icon-btn" id="online-back" aria-label="بازگشت به کتابخانه">${icon('back', 22)}</button>
+          <div>
+            <h1>کتابخانهٔ آنلاین</h1>
+            <p class="muted">کتاب‌های دارای مجوز انتشار را از مخزن عمومی پیدا و به دستگاهت اضافه کن.</p>
+          </div>
+        </div>
+        <div class="online-library-actions">
+          <button class="btn btn-ghost" id="online-refresh">${icon('refresh', 17)} به‌روزرسانی</button>
+        </div>
+      </div>
+
+      <div class="online-status" id="online-status" role="status" aria-live="polite" hidden></div>
+      <div class="search-box online-search">${icon('search', 18)}<input id="online-search-input" type="search" placeholder="جستجو در عنوان، نویسنده یا موضوع…" aria-label="جستجو در کتابخانهٔ آنلاین" /></div>
+      <div class="online-grid book-grid" id="online-book-grid"></div>
+      <p class="online-footnote">برای دیدن و به‌روزرسانی فهرست اینترنت لازم است؛ EPUB پس از دریافت فقط روی همین دستگاه ذخیره می‌شود و آفلاین می‌ماند. افزودن کتاب به مخزن عمومی طبق پروتکل و با بررسی مجوز انتشار انجام می‌شود.</p>
+    </div>`;
+
+  const status = container.querySelector('#online-status');
+  const grid = container.querySelector('#online-book-grid');
+  const searchInput = container.querySelector('#online-search-input');
+  const setStatus = (message, type = 'info') => {
+    if (disposed) return;
+    status.textContent = message;
+    status.className = `online-status online-status-${type}`;
+    status.hidden = !message;
+  };
+
+  function renderCards() {
+    if (disposed) return;
+    const query = searchInput.value.trim().toLocaleLowerCase();
+    const visible = entries.filter((book) => {
+      const haystack = [book.title, ...book.authors, book.description, ...book.tags].join(' ').toLocaleLowerCase();
+      return haystack.includes(query);
+    });
+
+    if (!visible.length) {
+      grid.innerHTML = emptyState('book', entries.length ? 'کتابی پیدا نشد' : 'این مخزن هنوز کتابی ندارد', entries.length ? 'عبارت دیگری را جستجو کن.' : 'وقتی کتابی در مخزن ثبت شود، اینجا نمایش داده می‌شود.');
+      return;
+    }
+
+    grid.innerHTML = visible.map((book) => {
+      const localBook = localBooks.find((item) => item.onlineSource?.catalogId === catalog?.catalogId && item.onlineSource?.bookId === book.id);
+      const coverUrl = getCoverUrl(catalogUrl, book.cover);
+      const cover = coverUrl
+        ? `<img class="book-cover online-book-cover" src="${escapeHtml(coverUrl)}" alt="جلد ${escapeHtml(book.title)}" loading="lazy" referrerpolicy="no-referrer" />`
+        : `<div class="book-cover book-cover-fallback online-book-cover">${icon('book', 36)}</div>`;
+      const tags = book.tags.length ? `<div class="online-book-tags">${book.tags.slice(0, 4).map((tag) => `<span class="chip">${escapeHtml(tag)}</span>`).join('')}</div>` : '';
+      const action = localBook
+        ? `<button class="btn btn-primary btn-small" data-open-book="${localBook.id}">${icon('book', 16)} خواندن</button>`
+        : `<button class="btn btn-primary btn-small" data-download-book="${escapeHtml(book.id)}">${icon('download', 16)} افزودن به کتابخانه</button>`;
+      return `
+        <article class="online-book-card" data-book-id="${escapeHtml(book.id)}">
+          ${cover}
+          <div class="online-book-info">
+            <h2 class="book-title" dir="auto">${escapeHtml(book.title)}</h2>
+            <p class="book-author" dir="auto">${escapeHtml(book.authors.join('، '))}</p>
+            <p class="online-book-description">${escapeHtml(book.description || 'توضیحی برای این کتاب ثبت نشده است.')}</p>
+            <p class="online-book-attribution">${escapeHtml(book.license.attribution)}</p>
+            <div class="online-book-meta">
+              <span>${escapeHtml(book.language.toUpperCase())} · ${formatBytes(book.size)}</span>
+              <a href="${escapeHtml(book.sourceUrl)}" target="_blank" rel="noopener noreferrer">منبع کتاب</a>
+              <a href="${escapeHtml(book.license.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(book.license.name)}</a>
+            </div>
+            ${tags}
+            <div class="online-book-actions">${action}</div>
+          </div>
+        </article>`;
+    }).join('');
+  }
+
+  async function loadCatalog() {
+    loadController?.abort();
+    loadController = new AbortController();
+    catalogUrl = getCatalogUrl();
+    catalog = null;
+    entries = [];
+    localBooks = [];
+    grid.innerHTML = '';
+
+    if (!catalogUrl) {
+      setStatus('مخزن عمومی در این نسخهٔ برنامه هنوز پیکربندی نشده است.', 'info');
+      grid.innerHTML = emptyState('library', 'مخزن آنلاین آماده نیست', 'پس از اتصال مخزن مشترک، کتاب‌ها برای همهٔ کاربران همین‌جا نمایش داده می‌شوند.');
+      return;
+    }
+
+    try {
+      setStatus('در حال دریافت فهرست کتاب‌ها…', 'loading');
+      const result = await fetchCatalog(catalogUrl, { signal: loadController.signal });
+      if (disposed) return;
+      catalogUrl = result.url;
+      catalog = result.catalog;
+      entries = catalog.books;
+      localBooks = await listBooks();
+      if (disposed) return;
+      const updated = formatDate(catalog.updatedAt);
+      setStatus(`${catalog.name} · ${faDigits(entries.length)} کتاب · به‌روزرسانی: ${updated}`, 'success');
+      renderCards();
+    } catch (err) {
+      if (disposed || err?.name === 'AbortError') return;
+      setStatus(`${err.message || 'اتصال به مخزن ناموفق بود.'} بررسی کن که نشانی درست باشد و میزبان اجازهٔ درخواست مرورگر (CORS) بدهد.`, 'error');
+      renderCards();
+    }
+  }
+
+  container.querySelector('#online-back').addEventListener('click', () => navigate('#/library'));
+  container.querySelector('#online-refresh').addEventListener('click', () => loadCatalog());
+  searchInput.addEventListener('input', renderCards);
+
+  grid.addEventListener('click', async (event) => {
+    const openButton = event.target.closest('[data-open-book]');
+    if (openButton) {
+      navigate(`#/reader/${Number(openButton.dataset.openBook)}`);
+      return;
+    }
+    const downloadButton = event.target.closest('[data-download-book]');
+    if (!downloadButton || !catalog) return;
+    const book = entries.find((item) => item.id === downloadButton.dataset.downloadBook);
+    if (!book || downloadControllers.has(book.id)) return;
+
+    const controller = new AbortController();
+    downloadControllers.set(book.id, controller);
+    downloadButton.disabled = true;
+    downloadButton.textContent = 'در حال دریافت…';
+    try {
+      const localId = await downloadCatalogEpub(catalogUrl, book, catalog, { signal: controller.signal });
+      if (disposed) return;
+      localBooks = await listBooks();
+      renderCards();
+      toast('کتاب به کتابخانهٔ این دستگاه اضافه شد.');
+      grid.querySelector(`[data-open-book="${localId}"]`)?.focus();
+    } catch (err) {
+      if (!disposed && err?.name !== 'AbortError') toast(err.message || 'دریافت کتاب ناموفق بود.', 'error');
+      if (!disposed) renderCards();
+    } finally {
+      downloadControllers.delete(book.id);
+    }
+  });
+
+  loadCatalog();
+  return () => {
+    disposed = true;
+    loadController?.abort();
+    for (const controller of downloadControllers.values()) controller.abort();
+    downloadControllers.clear();
+  };
+}

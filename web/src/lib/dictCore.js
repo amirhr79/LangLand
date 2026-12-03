@@ -1,6 +1,94 @@
 // هستهٔ دیکشنری — قالب باینری LLD2، بدون هیچ وابستگی (جایگزین SQLite/WASM).
 // جستجوی دودویی روی کلیدهای مرتب + ریشه‌یابی واژه‌های صرف‌شده.
 import { normalizeTerm, stemCandidates } from './text.js';
+import { IDIOMS } from './idioms.js';
+import { MAGPIE_IDIOM_TERMS } from './idioms-magpie.js';
+
+// Word-for-word glosses used only for corpus-derived idioms without a hand-written literal.
+// These are intentionally approximate; the figurative Persian sense still comes from the phrase dictionary.
+const LITERAL_TOKEN_GLOSSES = Object.freeze({
+  a: 'یک', an: 'یک', the: 'آن', and: 'و', or: 'یا', but: 'اما', as: 'مثل',
+  to: 'به', of: 'از', in: 'در', on: 'روی', at: 'در', by: 'با', for: 'برای',
+  from: 'از', with: 'با', without: 'بدون', into: 'به‌داخل', out: 'بیرون',
+  up: 'بالا', down: 'پایین', over: 'بالای', under: 'زیر', off: 'جدا از',
+  around: 'اطراف', across: 'از عرض', through: 'از میان', between: 'میان',
+  behind: 'پشت', before: 'پیش از', after: 'پس از', along: 'در امتداد',
+  against: 'علیه', upon: 'بر', about: 'دربارهٔ', beyond: 'فراتر از',
+  all: 'همه', any: 'هر', no: 'نه', one: 'یک', two: 'دو',
+  someone: 'کسی', somebody: 'کسی', something: 'چیزی', anyone: 'هر کسی',
+  anybody: 'هر کسی', anything: 'هر چیزی', everyone: 'همه', everybody: 'همه',
+  everything: 'همه‌چیز', sb: 'کسی', sth: 'چیزی',
+  "one's": 'خود', "someone's": 'کسیِ', "somebody's": 'کسیِ', "anyone's": 'هر کسیِ',
+  you: 'تو', your: 'تو', yourself: 'خودت', my: 'من', me: 'من', myself: 'خودم',
+  we: 'ما', us: 'ما', our: 'ما', they: 'آنها', them: 'آنها', their: 'آنها',
+  he: 'او', him: 'او', his: 'او', she: 'او', her: 'او', it: 'آن', its: 'آن',
+  long: 'بلند', short: 'کوتاه', run: 'دویدن', bear: 'حمل‌کردن', mind: 'ذهن',
+  view: 'دیدگاه', scratch: 'خراش', least: 'کمترین', fall: 'افتادن', follow: 'دنبال‌کردن',
+  suit: 'لباس', question: 'پرسش', rank: 'رتبه', file: 'پرونده', face: 'چهره',
+  change: 'تغییر', hand: 'دست', go: 'رفتن', public: 'عمومی', fire: 'آتش',
+  take: 'گرفتن', stock: 'موجودی', scene: 'صحنه', pull: 'کشیدن', come: 'آمدن',
+  age: 'سن', say: 'گفتن', board: 'تخته', hook: 'قلاب', think: 'فکرکردن',
+  twice: 'دو بار', rule: 'قاعده', beg: 'التماس‌کردن', end: 'پایان', day: 'روز',
+  root: 'ریشه', vengeance: 'انتقام', measure: 'اندازه', make: 'ساختن', history: 'تاریخ',
+  token: 'نشان', break: 'شکستن', even: 'برابر', keep: 'نگه‌داشتن', peace: 'صلح',
+  tune: 'آهنگ', alone: 'تنها', new: 'جدید', ground: 'زمین', jump: 'پریدن',
+  conclusion: 'نتیجه‌گیری', counter: 'پیشخوان', thing: 'چیز', plunge: 'شیرجه',
+  larger: 'بزرگ‌تر', life: 'زندگی', easy: 'آسان', paid: 'پرداخت‌شده',
+  swing: 'تاب‌خوردن', clean: 'تمیز', once: 'یک‌بار', while: 'زمانی که', spring: 'بهار',
+  steer: 'هدایت‌کردن', flesh: 'گوشت', bars: 'میله‌ها', tongue: 'زبان', cheek: 'گونه',
+  riot: 'شورش', table: 'میز', grab: 'گرفتن', light: 'نور', show: 'نمایش',
+  company: 'شرکت', paper: 'کاغذ', heart: 'قلب', soul: 'روح', hold: 'نگه‌داشتن',
+  line: 'خط', lost: 'گم‌شده', net: 'تور', red: 'قرمز', leave: 'ترک‌کردن',
+  cut: 'بریدن', dried: 'خشک‌شده', wide: 'عریض', mark: 'نشان', bright: 'روشن',
+  picture: 'تصویر', record: 'سابقه', tight: 'محکم', bits: 'تکه‌ها', bobs: 'خرده‌ریز',
+  court: 'دادگاه', buck: 'دلار', rear: 'عقب', lie: 'دروغ', low: 'پایین', spur: 'مهمیز',
+  moment: 'لحظه', hint: 'اشاره', night: 'شب', wall: 'دیوار', arms: 'بازوها',
+  nick: 'شکاف', time: 'زمان', being: 'بودن', neck: 'گردن', dry: 'خشک', world: 'جهان',
+  home: 'خانه', insult: 'توهین', injury: 'آسیب', bluff: 'بلوف', ice: 'یخ',
+  mend: 'ترمیم', limb: 'اندام', waves: 'موج‌ها', ways: 'راه‌ها', eye: 'چشم',
+  hell: 'جهنم', breeze: 'نسیم', cloud: 'ابر', sundry: 'متفرقه',
+  those: 'آنها', that: 'آن', this: 'این', these: 'اینها', better: 'بهتر', safe: 'امن',
+  sorry: 'متأسف', betwixt: 'میان', "bob's": 'باب', beggars: 'گداها', choosers: 'انتخاب‌کنندگان',
+  "can't": 'نمی‌توانند', "i'll": 'من خواهم', will: 'خواهد', would: 'می‌خواست', what: 'چه',
+  "what's": 'هزینه چیست', luck: 'بخت', have: 'داشتن', bring: 'آوردن', bacon: 'بیکن',
+  charity: 'خیریه', begins: 'آغاز می‌شود', hatch: 'دریچه', bill: 'صورت‌حساب', tied: 'بسته',
+  beans: 'لوبیاها', gild: 'زراندودکردن', halves: 'نصف‌ها', overboard: 'از کشتی به بیرون',
+  park: 'پارک', ballpark: 'زمین بیسبال', stone: 'سنگ', licence: 'مجوز',
+  license: 'مجوز', print: 'چاپ‌کردن', money: 'پول', live: 'زندگی‌کردن', sin: 'گناه',
+  nip: 'نیشگون', tuck: 'تا زدن', miss: 'از دست‌دادن', trick: 'ترفند', bitten: 'گزیده',
+  shy: 'خجالتی', possum: 'صاریغ', play: 'بازی‌کردن', tan: 'دباغی‌کردن', hide: 'پوست',
+  max: 'بیشینه', snuff: 'انفیه', damage: 'آسیب', head: 'سر', heels: 'پاشنه‌ها',
+  tail: 'دم', crow: 'کلاغ', flies: 'پرواز می‌کند', unturned: 'برنگشته',
+  full: 'پر', easier: 'آسان‌تر', done: 'انجام‌شده', does: 'انجام می‌دهد',
+  'i': 'من', 'sine': 'گناه', 'mississippi': 'از دست‌دادن',
+});
+
+const LITERAL_PHRASE_GLOSSES = Object.freeze({
+  'in the long run': 'در دوی طولانی',
+  'for the time being': 'برای زمانِ بودن',
+  'as luck would have it': 'چنان‌که بخت می‌خواست آن را',
+  'by and large': 'با و بزرگ',
+  'to say the least': 'برای گفتنِ کمترین',
+  'out of the question': 'بیرون از پرسش',
+  'on the face of it': 'روی چهرهٔ آن',
+  'by heart': 'با قلب',
+  'behind the scenes': 'پشت صحنه‌ها',
+  'at the end of the day': 'در پایانِ روز',
+  'in the short run': 'در دوی کوتاه',
+  'by the same token': 'با همان نشان',
+  'off the hook': 'از قلاب جدا',
+  'go without saying': 'رفتن بدون گفتن',
+  'across the board': 'از عرض تخته',
+  'think twice': 'فکرکردن دو بار',
+  'come of age': 'آمدن به سن',
+  'go hand in hand': 'رفتن دست در دست',
+  'fall short': 'افتادن کوتاه',
+  'under fire': 'زیر آتش',
+  'face to face': 'چهره در چهره',
+  'behind bars': 'پشت میله‌ها',
+  'break even': 'شکستنِ برابر',
+  'in the nick of time': 'در لحظهٔ آخر زمان',
+});
 
 function readU32(bytes, off) {
   return (bytes[off] | (bytes[off + 1] << 8) | (bytes[off + 2] << 16) | (bytes[off + 3] << 24)) >>> 0;
@@ -23,7 +111,7 @@ function bsearch(terms, key) {
   return -1;
 }
 
-export function createDict(bytes) {
+export function createDict(bytes, { includeIdioms = true } = {}) {
   if (bytes.length < 48 || !hasMagic(bytes)) {
     throw new Error('قالب دیکشنری نامعتبر است');
   }
@@ -76,6 +164,109 @@ export function createDict(bytes) {
     return { term: key, display: rec.t || key, pron: '', kind: 'phrase', head: rec.h || '', senses: [{ g: [], tr: [rec.f] }], meaning: rec.f, via: null };
   }
 
+  function makeIdiom(idiom, via = null) {
+    const term = normalizeTerm(idiom.term);
+    const phraseMeaning = findPhrase(term)?.f || '';
+    const figurativeMeaning = idiom.meaning || phraseMeaning;
+    if (!figurativeMeaning) throw new Error(`idiom has no Persian meaning: ${term}`);
+    const literalApprox = !idiom.literal;
+    const literal = idiom.literal || literalGloss(term);
+    const literalLabel = literalApprox ? 'ترجمهٔ واژه‌به‌واژهٔ تقریبی' : 'ترجمهٔ تحت‌اللفظی';
+    const meaning = `${figurativeMeaning} — ${literalLabel}: ${literal}`;
+    return {
+      term,
+      display: idiom.term,
+      pron: '',
+      kind: 'idiom',
+      senses: [{ g: [], tr: [figurativeMeaning] }],
+      meaning,
+      literal,
+      literalApprox,
+      note: idiom.note || '',
+      via,
+    };
+  }
+
+  function phraseTokens(value) {
+    return normalizeTerm(value).match(/[a-z0-9]+(?:'[a-z0-9]+)*/g) || [];
+  }
+
+  function literalWord(word) {
+    const normalized = normalizeTerm(word);
+    if (LITERAL_TOKEN_GLOSSES[normalized]) return LITERAL_TOKEN_GLOSSES[normalized];
+    for (const stem of stemCandidates(normalized)) {
+      if (LITERAL_TOKEN_GLOSSES[stem]) return LITERAL_TOKEN_GLOSSES[stem];
+    }
+    const entry = lookupWord(normalized);
+    const raw = entry?.senses?.[0]?.tr?.[0] || '';
+    const gloss = raw.replace(/^\s*\d+\s*[-.)]\s*/, '').replace(/\([^)]*\)/g, '')
+      .split(/[،,;؛|/]/, 1)[0].trim();
+    return gloss && gloss.length <= 24 && !gloss.startsWith('رجوع شود') ? gloss : normalized;
+  }
+
+  function literalGloss(term) {
+    const normalized = normalizeTerm(term);
+    return LITERAL_PHRASE_GLOSSES[normalized] || phraseTokens(normalized).map(literalWord).join(' ');
+  }
+
+  const idiomByPattern = new Map();
+  const idiomTrie = { children: new Map(), idiom: null };
+  const idiomTerms = new Set();
+  const idioms = includeIdioms
+    ? [...IDIOMS, ...MAGPIE_IDIOM_TERMS.map((term) => ({ term }))]
+    : [];
+  for (const idiom of idioms) {
+    const canonical = normalizeTerm(idiom.term);
+    idiomTerms.add(canonical);
+    for (const pattern of [idiom.term, ...(idiom.aliases || [])]) {
+      const key = normalizeTerm(pattern);
+      const previous = idiomByPattern.get(key);
+      if (previous && previous !== idiom) throw new Error(`duplicate idiom pattern: ${key}`);
+      idiomByPattern.set(key, idiom);
+      const tokens = phraseTokens(key);
+      if (tokens.length < 2) throw new Error(`idiom must contain at least two words: ${key}`);
+      let node = idiomTrie;
+      for (const token of tokens) {
+        if (!node.children.has(token)) node.children.set(token, { children: new Map(), idiom: null });
+        node = node.children.get(token);
+      }
+      if (node.idiom && node.idiom !== idiom) throw new Error(`duplicate idiom token path: ${key}`);
+      node.idiom = idiom;
+    }
+  }
+
+  function findIdiomsInText(query) {
+    const tokens = phraseTokens(query);
+    const found = [];
+    for (let start = 0; start < tokens.length; start++) {
+      let node = idiomTrie;
+      let bestIdiom = null;
+      let bestEnd = start;
+      for (let end = start; end < tokens.length; end++) {
+        const forms = [tokens[end], ...stemCandidates(tokens[end])];
+        let next = null;
+        for (const form of forms) {
+          next = node.children.get(form);
+          if (next) break;
+        }
+        if (!next) break;
+        node = next;
+        if (node.idiom) {
+          bestIdiom = node.idiom;
+          bestEnd = end + 1;
+        }
+      }
+      if (bestIdiom) {
+        const matched = tokens.slice(start, bestEnd).join(' ');
+        found.push(makeIdiom(bestIdiom, matched === normalizeTerm(bestIdiom.term) ? null : matched));
+        start = bestEnd - 1;
+      }
+    }
+    return found;
+  }
+
+  const idiomCount = [...idiomTerms].filter((term) => !findEntry(term) && !findPhrase(term)).length;
+
   function lookupWord(word) {
     const direct = findEntry(word);
     if (direct) return makeEntry(word, direct);
@@ -91,10 +282,19 @@ export function createDict(bytes) {
     const query = normalizeTerm(raw);
     if (!query) return { query: '', original, entries: [], notFound: [] };
 
+    const exactIdiom = idiomByPattern.get(query);
+    if (exactIdiom) {
+      const canonical = normalizeTerm(exactIdiom.term);
+      return { query, original, entries: [makeIdiom(exactIdiom, query === canonical ? null : query)], notFound: [] };
+    }
+
     const e = findEntry(query);
     if (e) return { query, original, entries: [makeEntry(query, e)], notFound: [] };
     const p = findPhrase(query);
     if (p) return { query, original, entries: [makePhrase(query, p)], notFound: [] };
+
+    const idiomsInText = findIdiomsInText(query);
+    if (idiomsInText.length) return { query, original, entries: idiomsInText, notFound: [] };
 
     const parts = query.split(/[\s-]+/).filter(Boolean);
     if (parts.length > 1) {
@@ -123,5 +323,5 @@ export function createDict(bytes) {
     return { query, original, entries: w ? [w] : [], notFound: w ? [] : [query] };
   }
 
-  return { lookup, count: entryCount + phraseCount, entryCount, phraseCount };
+  return { lookup, count: entryCount + phraseCount + idiomCount, entryCount, phraseCount, idiomCount, idiomTermCount: idiomTerms.size };
 }

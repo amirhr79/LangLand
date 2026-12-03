@@ -1,0 +1,153 @@
+{
+  "protocol": "langland-catalog",
+  "version": 1,
+  "catalogId": "langland-free-classics",
+  "name": "کتابخانهٔ کلاسیک زبان‌لند",
+  "updatedAt": "2026-12-02T00:00:00Z",
+  "books": [
+    {
+      "id": "alice-in-wonderland",
+      "manifest": "books/alice-in-wonderland/manifest.json",
+      "title": "Alice's Adventures in Wonderland",
+      "authors": [
+        "Lewis Carroll"
+      ],
+      "language": "en",
+      "description": "ماجرای آلیس که وارد دنیایی خیال‌انگیز با شخصیت‌ها و اتفاق‌های نامتعارف می‌شود.",
+      "size": 136761,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/11",
+      "tags": [
+        "classic",
+        "fantasy",
+        "children"
+      ],
+      "license": {
+        "id": "Project-Gutenberg-License",
+        "name": "Project Gutenberg License — public-domain original work",
+        "url": "https://www.gutenberg.org/policy/license.html",
+        "attribution": "Original work by Lewis Carroll (d. 1898); Project Gutenberg eBook #11. The original work is public domain in the Netherlands; the Project Gutenberg notice in this EPUB is retained."
+      },
+      "cover": "books/alice-in-wonderland/cover.jpg"
+    },
+    {
+      "id": "pride-and-prejudice",
+      "manifest": "books/pride-and-prejudice/manifest.json",
+      "title": "Pride and Prejudice",
+      "authors": [
+        "Jane Austen"
+      ],
+      "language": "en",
+      "description": "رمان جین آستن دربارهٔ خانوادهٔ بنت، جایگاه اجتماعی و رابطهٔ الیزابت و دارسی.",
+      "size": 558373,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/1342",
+      "tags": [
+        "classic",
+        "romance",
+        "fiction"
+      ],
+      "license": {
+        "id": "Project-Gutenberg-License",
+        "name": "Project Gutenberg License — public-domain original work",
+        "url": "https://www.gutenberg.org/policy/license.html",
+        "attribution": "Original work by Jane Austen (d. 1817); Project Gutenberg eBook #1342. The original work is public domain in the Netherlands; the Project Gutenberg notice in this EPUB is retained."
+      },
+      "cover": "books/pride-and-prejudice/cover.jpg"
+    },
+    {
+      "id": "adventures-of-sherlock-holmes",
+      "manifest": "books/adventures-of-sherlock-holmes/manifest.json",
+      "title": "The Adventures of Sherlock Holmes",
+      "authors": [
+        "Arthur Conan Doyle"
+      ],
+      "language": "en",
+      "description": "مجموعه‌ای از پرونده‌های کارآگاهی شرلوک هولمز و همراهش دکتر واتسون.",
+      "size": 311604,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/1661",
+      "tags": [
+        "classic",
+        "mystery",
+        "short-stories"
+      ],
+      "license": {
+        "id": "Project-Gutenberg-License",
+        "name": "Project Gutenberg License — public-domain original work",
+        "url": "https://www.gutenberg.org/policy/license.html",
+        "attribution": "Original work by Arthur Conan Doyle (d. 1930); Project Gutenberg eBook #1661. The original work is public domain in the Netherlands; the Project Gutenberg notice in this EPUB is retained."
+      },
+      "cover": "books/adventures-of-sherlock-holmes/cover.jpg"
+    },
+    {
+      "id": "frankenstein",
+      "manifest": "books/frankenstein/manifest.json",
+      "title": "Frankenstein; or, The Modern Prometheus",
+      "authors": [
+        "Mary Wollstonecraft Shelley"
+      ],
+      "language": "en",
+      "description": "رمان گوتیک مری شلی دربارهٔ ویکتور فرانکنشتاین و پیامدهای آفرینش موجودی زنده.",
+      "size": 356351,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/84",
+      "tags": [
+        "classic",
+        "gothic",
+        "science-fiction"
+      ],
+      "license": {
+        "id": "Project-Gutenberg-License",
+        "name": "Project Gutenberg License — public-domain original work",
+        "url": "https://www.gutenberg.org/policy/license.html",
+        "attribution": "Original work by Mary Wollstonecraft Shelley (d. 1851); Project Gutenberg eBook #84. The original work is public domain in the Netherlands; the Project Gutenberg notice in this EPUB is retained."
+      },
+      "cover": "books/frankenstein/cover.jpg"
+    },
+    {
+      "id": "adventures-of-tom-sawyer",
+      "manifest": "books/adventures-of-tom-sawyer/manifest.json",
+      "title": "The Adventures of Tom Sawyer, Complete",
+      "authors": [
+        "Mark Twain"
+      ],
+      "language": "en",
+      "description": "ماجراهای تام سایر و دوستانش در شهری کوچک در کنار رود می‌سی‌سی‌پی.",
+      "size": 288751,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/74",
+      "tags": [
+        "classic",
+        "adventure",
+        "children"
+      ],
+      "license": {
+        "id": "Project-Gutenberg-License",
+        "name": "Project Gutenberg License — public-domain original work",
+        "url": "https://www.gutenberg.org/policy/license.html",
+        "attribution": "Original work by Mark Twain (d. 1910); Project Gutenberg eBook #74. The original work is public domain in the Netherlands; the Project Gutenberg notice in this EPUB is retained."
+      },
+      "cover": "books/adventures-of-tom-sawyer/cover.jpg"
+    },
+    {
+      "id": "moby-dick",
+      "manifest": "books/moby-dick/manifest.json",
+      "title": "Moby Dick; Or, The Whale",
+      "authors": [
+        "Herman Melville"
+      ],
+      "language": "en",
+      "description": "رمان دریایی هرمان ملویل دربارهٔ سفر کشتی پکوئود و تعقیب نهنگ سفید.",
+      "size": 727453,
+      "sourceUrl": "https://www.gutenberg.org/ebooks/2701",
+      "tags": [
+        "classic",
+        "adventure",
+        "sea"
+      ],
+      "license": {
+        "id": "Project-Gutenberg-License",
+        "name": "Project Gutenberg License — public-domain original work",
+        "url": "https://www.gutenberg.org/policy/license.html",
+        "attribution": "Original work by Herman Melville (d. 1891); Project Gutenberg eBook #2701. The original work is public domain in the Netherlands; the Project Gutenberg notice in this EPUB is retained."
+      },
+      "cover": "books/moby-dick/cover.jpg"
+    }
+  ]
+}

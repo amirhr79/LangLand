@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
     "test": "node --test tests/unit/*.test.js",
-    "test:e2e": "node tests/e2e/run.js"
+    "test:e2e": "node tests/e2e/run.js",
+    "catalog:validate": "node scripts/validate-catalog.js"
   },
   "dependencies": {
     "epubjs": "^0.3.93",

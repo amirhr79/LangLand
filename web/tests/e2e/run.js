@@ -30,6 +30,24 @@ try {
   check('app shell + offline dictionary ready', true);
   await page.screenshot({ path: `${OUT}01-library.png` });
 
+  // Default catalog and sample EPUBs are served from this same repository.
+  await page.click('#online-library-btn');
+  await page.waitForSelector('.online-book-card', { timeout: 15000 });
+  check('same-repository catalog is bundled by default (no per-user URL field)', await page.locator('#catalog-url-input').count() === 0);
+  check('online catalog lists all six sample books', await page.locator('.online-book-card').count() === 6);
+  await page.waitForFunction(() => {
+    const cover = document.querySelector('.online-book-card img.online-book-cover');
+    return cover?.complete && cover.naturalWidth > 0;
+  }, null, { timeout: 15000 });
+  check('sample cover images load from the same repository', await page.locator('.online-book-card img.online-book-cover').count() === 6);
+  await page.fill('#online-search-input', 'Alice');
+  check('online catalog search filters to the matching book', await page.locator('.online-book-card').count() === 1);
+  await page.fill('#online-search-input', '');
+  await page.click('[data-download-book="alice-in-wonderland"]');
+  await page.waitForSelector('[data-open-book]', { timeout: 30000 });
+  check('bundled public-domain EPUB hash is verified and stored locally', await page.locator('[data-open-book]').count() === 1);
+  await gotoHash('#/library', '#import-btn');
+
   // import sample book (auto-opens the reader)
   await page.click('#sample-btn');
   await page.waitForSelector('.reader-stage iframe', { timeout: 30000 });
@@ -139,14 +157,75 @@ try {
   check('single tap opens that word individually', tapOpened);
   if (tapOpened) { await page.click('.sheet-close').catch(() => {}); await page.waitForTimeout(300); }
 
-  // standalone dictionary: multi-word phrase
+  // standalone dictionary: broad sourced idiom coverage, literal meaning, then an ordinary phrase
   await gotoHash('#/dictionary', '#dict-input');
+  check('dictionary reports 675 recognized idioms', (await page.locator('.page-head .muted').textContent()).includes('۶۷۵ اصطلاح شناخته‌شده'));
+  await page.fill('#dict-input', 'The investment pays off in the long run.');
+  await page.waitForFunction(() => document.querySelector('.entry-card .entry-term')?.textContent.trim() === 'in the long run', null, { timeout: 15000 });
+  check('corpus-backed idiom is recognized inside a sentence', await page.locator('.entry-term').textContent() === 'in the long run');
+  check('corpus idiom explains its Persian phrase meaning', (await page.locator('.sense-tr').textContent()).includes('درازمدت'));
+  check('generated literal gloss is clearly marked approximate', (await page.locator('.idiom-details').textContent()).includes('واژه‌به‌واژهٔ تقریبی'));
+  await page.fill('#dict-input', 'I need to hit the books tonight.');
+  await page.waitForFunction(() => document.querySelector('.entry-card .entry-term')?.textContent.trim() === 'hit the books', null, { timeout: 15000 });
+  check('core idiom is recognized inside a sentence', await page.locator('.entry-term').textContent() === 'hit the books');
+  check('hand-curated idiom retains its literal meaning', (await page.locator('.idiom-details').textContent()).includes('به کتاب‌ها ضربه‌زدن'));
   await page.fill('#dict-input', 'look after');
-  await page.waitForSelector('.entry-card', { timeout: 15000 });
-  check('phrase "look after" found in dictionary', await page.locator('.entry-card').count() > 0);
+  await page.waitForFunction(() => document.querySelector('.entry-card .entry-term')?.textContent.trim() === 'look after', null, { timeout: 15000 });
+  check('ordinary phrase lookup still works', await page.locator('.entry-card').count() > 0);
   await page.click('[data-add]');
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${OUT}04-dictionary.png` });
+
+  // Select a sourced idiom in a real EPUB and verify the reader sheet includes the approximate literal gloss.
+  let readerIdiomShown = false;
+  try {
+    await gotoHash('#/online', '.online-book-card');
+    const tomCard = page.locator('.online-book-card[data-book-id="adventures-of-tom-sawyer"]');
+    await tomCard.locator('[data-download-book]').click();
+    await tomCard.locator('[data-open-book]').waitFor({ state: 'visible', timeout: 30000 });
+    await tomCard.locator('[data-open-book]').click();
+    await page.waitForSelector('.reader-stage iframe', { timeout: 30000 });
+    await page.click('#reader-search');
+    await page.fill('#book-search-input', 'in the long run');
+    await page.waitForFunction(() => [...document.querySelectorAll('.search-result')].some((result) => /in the long run/i.test(result.textContent)), null, { timeout: 30000 });
+    await page.locator('.search-result').first().click();
+    await page.waitForTimeout(900);
+
+    let selectedIdiom = false;
+    for (const frame of page.frames().filter((f) => f !== page.mainFrame())) {
+      try {
+        selectedIdiom = await frame.evaluate(() => {
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          let node;
+          while ((node = walker.nextNode())) {
+            const index = node.textContent.toLowerCase().indexOf('in the long run');
+            if (index < 0) continue;
+            const range = document.createRange();
+            range.setStart(node, index);
+            range.setEnd(node, index + 'in the long run'.length);
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            return true;
+          }
+          return false;
+        });
+        if (selectedIdiom) break;
+      } catch { /* try the next EPUB frame */ }
+    }
+    if (selectedIdiom) {
+      await page.waitForFunction(() => {
+        const toolbar = document.getElementById('sel-toolbar');
+        return toolbar && !toolbar.hidden;
+      }, null, { timeout: 10000 });
+      await page.click('#sel-translate');
+      await page.waitForFunction(() => document.querySelector('.dict-sheet-panel .idiom-details')?.textContent.includes('واژه‌به‌واژهٔ تقریبی'), null, { timeout: 10000 });
+      readerIdiomShown = await page.locator('.dict-sheet-panel .entry-term').textContent() === 'in the long run';
+    }
+  } catch (err) {
+    console.log('READER IDIOM CHECK ERROR:', err.message);
+  }
+  check('reader text selection shows idiomatic meaning and approximate literal gloss', readerIdiomShown);
 
   // leitner + review
   await gotoHash('#/leitner', '.word-row');
@@ -171,6 +250,13 @@ try {
   await page.fill('#dict-input', 'curious');
   await page.waitForSelector('.entry-card', { timeout: 20000 });
   check('fully offline after reload (SW + dictionary)', await page.locator('.entry-card').count() > 0);
+  await gotoHash('#/online', '.online-book-card');
+  check('cached default catalog remains browsable offline', await page.locator('.online-book-card').count() === 6);
+  await page.waitForFunction(() => {
+    const cover = document.querySelector('.online-book-card img.online-book-cover');
+    return cover?.complete && cover.naturalWidth > 0;
+  }, null, { timeout: 15000 });
+  check('cached book covers remain visible offline', await page.locator('.online-book-card img.online-book-cover').count() === 6);
   await page.screenshot({ path: `${OUT}07-offline.png` });
   await context.setOffline(false);
 } catch (err) {

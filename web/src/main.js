@@ -3,6 +3,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { initStore, store, navigate } from './lib/store.js';
 import { initDictionary, dictionaryCount } from './lib/dictionary.js';
 import { renderLibrary } from './views/library.js';
+import { renderOnlineLibrary } from './views/onlineLibrary.js';
 import { renderReader } from './views/reader.js';
 import { renderLeitner } from './views/leitner.js';
 import { renderReview } from './views/review.js';
@@ -62,11 +63,12 @@ async function route() {
   currentCleanup = null;
   const fullscreen = name === 'reader' || name === 'review';
   app.classList.toggle('fullscreen', fullscreen);
-  setActiveNav(name);
+  setActiveNav(name === 'online' ? 'library' : name);
   view.scrollTop = 0;
 
   try {
     if (name === 'reader') currentCleanup = await renderReader(view, Number(param));
+    else if (name === 'online') currentCleanup = renderOnlineLibrary(view);
     else if (name === 'review') currentCleanup = await renderReview(view);
     else if (name === 'leitner') currentCleanup = await renderLeitner(view);
     else if (name === 'dictionary') currentCleanup = await renderDictionary(view);
@@ -91,8 +93,9 @@ async function boot() {
   initDictionary(new URL(dictionaryUrl, document.baseURI).href)
     .then(async () => {
       store.dictReady = true;
-      const { count } = await dictionaryCount();
+      const { count, idiomCount } = await dictionaryCount();
       store.dictCount = count;
+      store.dictIdiomCount = idiomCount;
       updateDictBadge();
     })
     .catch((err) => {

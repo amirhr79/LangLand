@@ -44,7 +44,10 @@ export async function renderLibrary(container) {
             <h1>کتابخانه</h1>
             <p class="muted">کتاب انگلیسی وارد کنید و با انتخاب واژه‌ها، فارسی یاد بگیرید.</p>
           </div>
-          <button class="btn btn-primary" id="import-btn">${icon('plus', 18)} افزودن کتاب</button>
+          <div class="library-actions">
+            <button class="btn btn-ghost" id="online-library-btn">${icon('download', 18)} کتابخانهٔ آنلاین</button>
+            <button class="btn btn-primary" id="import-btn">${icon('plus', 18)} افزودن کتاب</button>
+          </div>
         </div>
         <div class="drop-zone" id="drop-zone">
           ${icon('upload', 28)}
@@ -55,6 +58,7 @@ export async function renderLibrary(container) {
       </div>`;
 
     const fileInput = container.querySelector('#file-input');
+    container.querySelector('#online-library-btn').addEventListener('click', () => navigate('#/online'));
     container.querySelector('#import-btn').addEventListener('click', () => fileInput.click());
     fileInput.addEventListener('change', () => {
       if (fileInput.files?.[0]) handleImport(fileInput.files[0]);

@@ -4,6 +4,7 @@ import { createDict } from '../lib/dictCore.js';
 
 let dict = null;
 let entryCount = 0;
+let idiomTermCount = 0;
 
 async function init(dictionaryUrl) {
   const response = await fetch(dictionaryUrl);
@@ -14,7 +15,8 @@ async function init(dictionaryUrl) {
   const bytes = raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw) : raw;
   dict = createDict(bytes);
   entryCount = dict.count;
-  return { ready: true, count: entryCount };
+  idiomTermCount = dict.idiomTermCount;
+  return { ready: true, count: entryCount, idiomCount: idiomTermCount };
 }
 
 function lookup(raw) {
@@ -28,7 +30,7 @@ self.onmessage = async (event) => {
     let result;
     if (type === 'init') result = await init(payload.dictionaryUrl);
     else if (type === 'lookup') result = lookup(payload.raw);
-    else if (type === 'count') result = { count: entryCount };
+    else if (type === 'count') result = { count: entryCount, idiomCount: idiomTermCount };
     else throw new Error(`unknown message type: ${type}`);
     self.postMessage({ id, ok: true, result });
   } catch (err) {

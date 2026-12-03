@@ -1,0 +1,28 @@
+{
+  "protocol": "langland-book",
+  "version": 1,
+  "id": "adventures-of-sherlock-holmes",
+  "title": "The Adventures of Sherlock Holmes",
+  "authors": [
+    "Arthur Conan Doyle"
+  ],
+  "language": "en",
+  "description": "مجموعه‌ای از پرونده‌های کارآگاهی شرلوک هولمز و همراهش دکتر واتسون.",
+  "content": {
+    "format": "epub",
+    "path": "book.epub",
+    "size": 311604,
+    "sha256": "4e380df6664160703b706b3b690f1a63b1242c2c5085c30ee79727f0177230b0"
+  },
+  "license": {
+    "id": "Project-Gutenberg-License",
+    "name": "Project Gutenberg License — public-domain original work",
+    "url": "https://www.gutenberg.org/policy/license.html",
+    "attribution": "Original work by Arthur Conan Doyle (d. 1930); Project Gutenberg eBook #1661. The original work is public domain in the Netherlands; the Project Gutenberg notice in this EPUB is retained."
+  },
+  "sourceUrl": "https://www.gutenberg.org/ebooks/1661",
+  "cover": {
+    "path": "cover.jpg",
+    "sha256": "feaad581004f42ed35bb7c6c76cdcc7c3a10ceec70cf29e3e6b0cf76de277e21"
+  }
+}
