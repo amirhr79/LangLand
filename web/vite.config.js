@@ -1,19 +1,25 @@
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const devHost = process.env.VITE_HOST || 'localhost';
+const allowedHosts = (process.env.VITE_ALLOWED_HOSTS || '').split(',').map((h) => h.trim()).filter(Boolean);
+
 export default defineConfig({
   base: './',
   define: { global: 'globalThis' },
+  // پیش‌فرض فقط localhost؛ برای دسترسی از شبکه/کانتینر: VITE_HOST=0.0.0.0
+  // و میزبان‌های مجاز را با VITE_ALLOWED_HOSTS (جداشده با کاما) مشخص کنید.
   server: {
-    host: '0.0.0.0',
+    host: devHost,
     port: 5173,
-    allowedHosts: true,
-    fs: { allow: ['..'] },
+    allowedHosts,
+    // فقط پوشهٔ وب و assets (دیکشنری) در دسترس سرور توسعه باشد، نه کل پروژه
+    fs: { allow: ['.', '../assets'] },
   },
   preview: {
-    host: '0.0.0.0',
+    host: devHost,
     port: 4173,
-    allowedHosts: true,
+    allowedHosts,
   },
   worker: { format: 'es' },
   build: {
