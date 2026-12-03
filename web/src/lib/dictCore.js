@@ -236,33 +236,8 @@ export function createDict(bytes, { includeIdioms = true } = {}) {
   }
 
   function findIdiomsInText(query) {
-    const tokens = phraseTokens(query);
-    const found = [];
-    for (let start = 0; start < tokens.length; start++) {
-      let node = idiomTrie;
-      let bestIdiom = null;
-      let bestEnd = start;
-      for (let end = start; end < tokens.length; end++) {
-        const forms = [tokens[end], ...stemCandidates(tokens[end])];
-        let next = null;
-        for (const form of forms) {
-          next = node.children.get(form);
-          if (next) break;
-        }
-        if (!next) break;
-        node = next;
-        if (node.idiom) {
-          bestIdiom = node.idiom;
-          bestEnd = end + 1;
-        }
-      }
-      if (bestIdiom) {
-        const matched = tokens.slice(start, bestEnd).join(' ');
-        found.push(makeIdiom(bestIdiom, matched === normalizeTerm(bestIdiom.term) ? null : matched));
-        start = bestEnd - 1;
-      }
-    }
-    return found;
+    return matchIdiomsInTokens(phraseTokens(query), idiomTrie, stemCandidates)
+      .map(({ idiom, matched }) => makeIdiom(idiom, matched === normalizeTerm(idiom.term) ? null : matched));
   }
 
   const idiomCount = [...idiomTerms].filter((term) => !findEntry(term) && !findPhrase(term)).length;
@@ -324,4 +299,42 @@ export function createDict(bytes, { includeIdioms = true } = {}) {
   }
 
   return { lookup, count: entryCount + phraseCount + idiomCount, entryCount, phraseCount, idiomCount, idiomTermCount: idiomTerms.size };
+}
+
+/**
+ * یافتن اصطلاح‌ها در دنباله‌ای از توکن‌ها با پیمایش trie.
+ * همهٔ شاخه‌های ممکن (شکل اصلی و ریشه‌های هر توکن) هم‌زمان دنبال می‌شوند؛
+ * قبلاً پیمایش حریصانه اولین شاخه را برمی‌داشت و مثلاً در «sitting tight»
+ * شاخهٔ «sitting» (از sitting pretty) انتخاب می‌شد و «sit tight» پیدا نمی‌شد.
+ * در هر نقطهٔ شروع، طولانی‌ترین تطابق برگزیده می‌شود؛ در تساوی، شکل اصلی بر ریشه مقدم است.
+ */
+export function matchIdiomsInTokens(tokens, trie, stemCandidates) {
+  const found = [];
+  for (let start = 0; start < tokens.length; start++) {
+    let states = [trie];
+    let bestIdiom = null;
+    let bestEnd = start;
+    for (let end = start; end < tokens.length; end++) {
+      const forms = [...new Set([tokens[end], ...stemCandidates(tokens[end])])];
+      const nextStates = [];
+      for (const node of states) {
+        for (const form of forms) {
+          const next = node.children.get(form);
+          if (next && !nextStates.includes(next)) nextStates.push(next);
+        }
+      }
+      if (!nextStates.length) break;
+      states = nextStates;
+      const complete = states.find((node) => node.idiom);
+      if (complete) {
+        bestIdiom = complete.idiom;
+        bestEnd = end + 1;
+      }
+    }
+    if (bestIdiom) {
+      found.push({ idiom: bestIdiom, matched: tokens.slice(start, bestEnd).join(' ') });
+      start = bestEnd - 1;
+    }
+  }
+  return found;
 }
