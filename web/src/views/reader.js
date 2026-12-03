@@ -208,6 +208,7 @@ export async function renderReader(container, bookId) {
     hideToolbar();
     clearSelections();
     activeSheet?.close();
+    if (!store.settings.tourSawMeaning) updateSetting('tourSawMeaning', true);
     const body = document.createElement('div');
     body.className = 'dict-sheet';
     body.innerHTML = `<div class="loading">${icon('search', 18)} در حال جستجو…</div>`;
@@ -234,7 +235,7 @@ export async function renderReader(container, bookId) {
       body.querySelector('#sheet-save')?.addEventListener('click', async () => {
         const now = Date.now();
         const word = await addWord({
-          bookId, term: text, lookupKey: key, meaning, sentence, cfi,
+          bookId, term: text, lookupKey: key, meaning, sentence, bookTitle: book.title, cfi,
           createdAt: now, state: 0, step: 0, stability: null, difficulty: null,
           due: now, lastReview: null, reps: 0, lapses: 0, elapsedDays: 0, scheduledDays: 0,
         });

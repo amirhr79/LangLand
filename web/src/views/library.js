@@ -1,10 +1,28 @@
-import { listBooks, getBookFile, deleteBook, addBook } from '../lib/db.js';
+import { listBooks, getBookFile, deleteBook, addBook, listWords, listReviews } from '../lib/db.js';
 import { importEpubFile } from '../lib/epub.js';
-import { navigate } from '../lib/store.js';
+import { importSampleBook } from '../lib/sample.js';
+import { store, navigate } from '../lib/store.js';
+import { computeProgress } from '../lib/progress.js';
 import { icon } from '../components/icons.js';
 import { toast, confirmDialog, escapeHtml, emptyState } from '../components/ui.js';
+import { renderQuickStart } from '../components/quickStart.js';
 import { faDigits } from '../lib/text.js';
-import sampleUrl from '../../../sample/The_Lantern_in_the_Forest.epub?url';
+
+function progressHtml(p) {
+  return `
+    <section class="progress-card" aria-label="پیشرفت">
+      <div class="progress-stats">
+        <div class="progress-stat"><b>${faDigits(p.learnedCount)}</b><span>واژهٔ آموخته</span></div>
+        <div class="progress-stat"><b>${faDigits(p.reviewsToday)}</b><span>مرورهای امروز</span></div>
+        <div class="progress-stat"><b>${faDigits(p.readingPercent)}٪</b><span>میزان مطالعه</span></div>
+      </div>
+      <div class="next-step">
+        ${icon('play', 20)}
+        <div class="next-step-text"><b>قدم بعدی شما</b><p class="muted small">${escapeHtml(p.nextStep.text)}</p></div>
+        <button class="btn btn-primary btn-small" id="next-step-btn">${escapeHtml(p.nextStep.actionLabel)}</button>
+      </div>
+    </section>`;
+}
 
 export async function renderLibrary(container) {
   const coverUrls = [];
@@ -13,6 +31,9 @@ export async function renderLibrary(container) {
   async function draw() {
     const books = await listBooks();
     if (disposed) return;
+    const words = await listWords();
+    const reviews = await listReviews();
+    const progress = computeProgress({ words, reviews, books });
     const cards = await Promise.all(books.map(async (book) => {
       const file = await getBookFile(book.id);
       let cover = '';
@@ -49,6 +70,8 @@ export async function renderLibrary(container) {
             <button class="btn btn-primary" id="import-btn">${icon('plus', 18)} افزودن کتاب</button>
           </div>
         </div>
+        <div id="quick-start"></div>
+        ${progressHtml(progress)}
         <div class="drop-zone" id="drop-zone">
           ${icon('upload', 28)}
           <p>فایل EPUB را اینجا رها کنید، یا <button class="link-btn" id="sample-btn">کتاب نمونه را اضافه کنید</button></p>
@@ -66,13 +89,23 @@ export async function renderLibrary(container) {
     });
     container.querySelector('#sample-btn').addEventListener('click', async () => {
       try {
-        const res = await fetch(sampleUrl);
-        const blob = await res.blob();
-        const file = new File([blob], 'The_Lantern_in_the_Forest.epub', { type: 'application/epub+zip' });
-        await handleImport(file);
+        const id = await importSampleBook();
+        toast('کتاب اضافه شد');
+        await draw();
+        navigate(`#/reader/${id}`);
       } catch (err) {
         toast(err.message || 'خطا در افزودن کتاب نمونه', 'error');
       }
+    });
+    const quickStartHost = container.querySelector('#quick-start');
+    if (quickStartHost && !store.settings.tourDone) {
+      renderQuickStart(quickStartHost, { books, words, draw });
+    }
+    container.querySelector('#next-step-btn')?.addEventListener('click', () => {
+      const step = progress.nextStep;
+      // روی صفحهٔ کتابخانه، «ادامهٔ مطالعه» مستقیم کتاب آخر را باز می‌کند.
+      const target = step.action === '#/library' && books[0] ? `#/reader/${books[0].id}` : step.action;
+      navigate(target);
     });
     const dropZone = container.querySelector('#drop-zone');
     ['dragover', 'dragenter'].forEach((ev) => dropZone.addEventListener(ev, (e) => { e.preventDefault(); dropZone.classList.add('drag'); }));

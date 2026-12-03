@@ -59,8 +59,8 @@ export function confirmDialog(message, { title = 'تأیید', danger = false } 
       title,
       body: `<p class="confirm-text"></p>`,
       actions: [
-        { label: 'انصراف', variant: 'btn-ghost', onClick: (close) => { close(); resolve(false); } },
-        { label: danger ? 'حذف' : 'تأیید', variant: danger ? 'btn-danger' : 'btn-primary', onClick: (close) => { close(); resolve(true); } },
+        { label: 'انصراف', variant: 'btn-ghost', onClick: (close) => { resolve(false); close(); } },
+        { label: danger ? 'حذف' : 'تأیید', variant: danger ? 'btn-danger' : 'btn-primary', onClick: (close) => { resolve(true); close(); } },
       ],
       onClose: () => resolve(false),
     });

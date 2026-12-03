@@ -69,7 +69,8 @@ export async function renderDictionary(container) {
       if (existing) { toast('این واژه قبلاً ذخیره شده'); return; }
       const now = Date.now();
       await addWord({
-        bookId: 0, term, lookupKey: key, meaning: entry.meaning, sentence: '', cfi: null,
+        bookId: 0, term, lookupKey: key, bookTitle: '',
+        meaning: entry.meaning, sentence: '', cfi: null,
         createdAt: now, state: 0, step: 0, stability: null, difficulty: null,
         due: now, lastReview: null, reps: 0, lapses: 0, elapsedDays: 0, scheduledDays: 0,
       });

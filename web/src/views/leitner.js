@@ -72,7 +72,7 @@ export async function renderLeitner(container) {
           ${visible.length ? visible.map((w) => `
             <button class="word-row" data-word="${w.id}">
               <span class="word-dot dot-${w.lastReview == null ? 'new' : w.state === State.Review ? ((w.stability ?? 0) >= 21 ? 'learned' : 'review') : 'learning'}"></span>
-              <span class="word-row-main"><b dir="ltr">${escapeHtml(w.term)}</b><small>${escapeHtml(w.meaning.split('،')[0] || '')}</small></span>
+              <span class="word-row-main"><b dir="ltr">${escapeHtml(w.term)}</b><small>${escapeHtml(w.meaning.split('،')[0] || '')}${w.bookTitle ? ` · ${escapeHtml(w.bookTitle)}` : ''}</small></span>
               <span class="word-due">${dueLabel(w.due, { isNew: w.lastReview == null })}</span>
             </button>`).join('') : emptyState('cards', 'واژه‌ای نیست', 'واژه‌ها را از کتاب یا دیکشنری اضافه کنید.')}
         </div>
@@ -132,7 +132,7 @@ function openManualAdd(onDone) {
         if (existing) { toast('این واژه قبلاً ذخیره شده'); close(); return; }
         const now = Date.now();
         await addWord({
-          bookId: 0, term, lookupKey: key,
+          bookId: 0, term, lookupKey: key, bookTitle: '',
           meaning: meaningInput.value.trim(), sentence: '', cfi: null,
           createdAt: now, state: State.New, step: 0, stability: null, difficulty: null,
           due: now, lastReview: null, reps: 0, lapses: 0, elapsedDays: 0, scheduledDays: 0,

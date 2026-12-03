@@ -47,6 +47,9 @@ try {
   await page.waitForSelector('[data-open-book]', { timeout: 30000 });
   check('bundled public-domain EPUB hash is verified and stored locally', await page.locator('[data-open-book]').count() === 1);
   await gotoHash('#/library', '#import-btn');
+  check('quick start checklist greets new users with three steps', await page.locator('.tour-card .tour-step').count() === 3);
+  check('progress panel shows learned words, today reviews and reading amount', await page.locator('.progress-card .progress-stat').count() === 3);
+  check('progress panel suggests the next step', await page.locator('.next-step #next-step-btn').count() === 1);
 
   // import sample book (auto-opens the reader)
   await page.click('#sample-btn');
@@ -236,10 +239,17 @@ try {
   await page.click('#flashcard');
   await page.waitForSelector('.rating-row', { timeout: 10000 });
   check('flashcard reveal + FSRS rating buttons', await page.locator('.rating-btn').count() === 4);
+  check('review keeps meaning with source sentence and book', await page.locator('.flashcard-back .fc-context .fc-sentence').count() > 0 && await page.locator('.flashcard-back .fc-book').count() > 0);
   await page.screenshot({ path: `${OUT}06-review.png` });
   await page.click('[data-rate="3"]');
   await page.waitForTimeout(600);
   check('rating advances review session', true);
+
+  // settings: backup status + import-preview promise + install/offline clarity
+  await gotoHash('#/settings', '.settings-page');
+  check('settings show last-backup status before any export', (await page.locator('#backup-status').textContent()).includes('هنوز پشتیبانی'));
+  check('install card keeps data-on-device note and Chrome install guide', await page.locator('.local-note').count() > 0 && (await page.locator('.install-guide').textContent()).includes('Chrome'));
+  check('backup import promises a change summary before applying', (await page.locator('.settings-page').textContent()).includes('خلاصهٔ تغییرات'));
 
   // offline reload via service worker
   await context.setOffline(true);

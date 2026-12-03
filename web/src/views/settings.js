@@ -1,11 +1,42 @@
-import { store, updateSetting } from '../lib/store.js';
-import { exportBackup, importBackup, downloadJson } from '../lib/backup.js';
-import { listWords, listBooks, getDB } from '../lib/db.js';
+import { store, updateSetting, navigate } from '../lib/store.js';
+import { exportBackup, importBackup, downloadJson, previewImportData } from '../lib/backup.js';
+import { listWords, listBooks } from '../lib/db.js';
 import { ttsAvailable } from '../lib/tts.js';
-import { faDigits } from '../lib/text.js';
+import { faDigits, formatInterval } from '../lib/text.js';
 import { icon } from '../components/icons.js';
-import { toast, confirmDialog } from '../components/ui.js';
+import { toast, openModal, escapeHtml } from '../components/ui.js';
 import iconUrl from '../../../assets/icon.png?url';
+
+function backupStatusHtml(lastBackupAt, now = Date.now()) {
+  if (!lastBackupAt) return `${icon('info', 14)} هنوز پشتیبانی نگرفته‌اید؛ برای امنیت بیشتر هر چند وقت یک‌بار خروجی JSON بگیرید.`;
+  return `${icon('check', 14)} آخرین پشتیبان: <b>${formatInterval(now - lastBackupAt)} پیش</b>`;
+}
+
+// پیش از اعمالِ بازیابی، خلاصهٔ تغییرات را نشان می‌دهد؛ ادامه فقط با تأیید کاربر.
+function confirmImport(summary) {
+  return new Promise((resolve) => {
+    const body = document.createElement('div');
+    body.className = 'import-summary';
+    body.innerHTML = `
+      <p>این فایل شامل <b>${faDigits(summary.total)} واژه</b> است. با ادامه، وضعیت فعلی شما این‌طور تغییر می‌کند:</p>
+      <ul>
+        <li>${icon('plus', 14)} <b>${faDigits(summary.addCount)}</b> واژهٔ جدید اضافه می‌شود.</li>
+        <li>${icon('check', 14)} <b>${faDigits(summary.skipCount)}</b> مورد تکراری است و بدون تغییر می‌ماند.</li>
+      </ul>
+      <p class="muted small">${faDigits(summary.withMeaning)} واژه با معنی · ${faDigits(summary.withSentence)} واژه با جملهٔ زمینه · ${faDigits(summary.withBook)} واژه از کتاب</p>
+      ${summary.sampleTerms.length ? `<p class="muted small">نمونهٔ واژه‌ها: <b dir="ltr">${summary.sampleTerms.map(escapeHtml).join('، ')}</b></p>` : ''}
+      <p class="muted small">هیچ داده‌ای حذف نمی‌شود؛ فقط موارد جدید افزوده می‌شوند.</p>`;
+    openModal({
+      title: 'خلاصهٔ تغییرات بازیابی',
+      body,
+      actions: [
+        { label: 'انصراف', variant: 'btn-ghost', onClick: (close) => { resolve(false); close(); } },
+        { label: 'ادامه و بازیابی', variant: 'btn-primary', onClick: (close) => { resolve(true); close(); } },
+      ],
+      onClose: () => resolve(false),
+    });
+  });
+}
 
 export async function renderSettings(container) {
   const s = store.settings;
@@ -56,17 +87,29 @@ export async function renderSettings(container) {
       <section class="settings-card">
         <h3>${icon('download', 18)} پشتیبان‌گیری</h3>
         <p class="muted small">واژه‌ها و پیشرفت مرور را به فایل JSON منتقل کنید (سازگار با نسخهٔ اندروید).</p>
+        <p class="backup-status" id="backup-status">${backupStatusHtml(store.settings.lastBackupAt)}</p>
         <div class="btn-row">
           <button class="btn btn-primary" id="export-btn">${icon('download', 18)} خروجی JSON</button>
           <button class="btn btn-ghost" id="import-btn">${icon('upload', 18)} بازیابی</button>
           <input type="file" id="import-input" accept=".json,application/json" hidden />
         </div>
+        <p class="muted small">پیش از بازیابی، خلاصهٔ تغییرات نمایش داده می‌شود و داده‌های فعلی شما حذف نمی‌شوند.</p>
       </section>
 
       <section class="settings-card">
         <h3>${icon('install', 18)} نصب و آفلاین</h3>
-        <p class="muted small" id="offline-status"></p>
-        <button class="btn btn-ghost" id="install-btn" hidden>${icon('install', 18)} نصب برنامه</button>
+        <p class="local-note">${icon('wifiOff', 16)} همهٔ کتاب‌ها، واژه‌ها و پیشرفت شما فقط روی همین دستگاه ذخیره می‌شود؛ بدون حساب کاربری و بدون ارسال داده به سرور.</p>
+        <p class="net-status" id="offline-status"><span class="net-dot"></span><span id="offline-text"></span></p>
+        <button class="btn btn-primary" id="install-btn" hidden>${icon('install', 18)} نصب برنامه</button>
+        <details class="install-guide">
+          <summary>راهنمای نصب برنامه</summary>
+          <ol>
+            <li><b>Chrome (اندروید):</b> منوی سه‌نقطهٔ ⋮ ← «افزودن به صفحهٔ اصلی» یا «نصب برنامه».</li>
+            <li><b>Chrome (دسکتاپ):</b> منوی سه‌نقطهٔ ⋮ ← «نصب برنامه / Save and share ← Install page as app»، یا آیکون نصب در نوار آدرس.</li>
+            <li><b>Safari (آیفون/آیپد):</b> دکمهٔ اشتراک‌گذاری ← «افزودن به صفحهٔ اصلی».</li>
+          </ol>
+          <p class="muted small">پس از نصب، برنامه مانند یک اپ مستقل باز می‌شود و برای ادامهٔ مطالعه به اینترنت نیاز ندارد.</p>
+        </details>
       </section>
 
       <section class="settings-card about">
@@ -76,6 +119,7 @@ export async function renderSettings(container) {
         <p class="muted small">دیکشنری: فرهنگ انگلیسی–فارسی آریانپور (Aryanpour) · زمان‌بندی: FSRS · کتاب‌خوان: epub.js · قلم: وزیرمتن</p>
         <p class="muted small">منبع دیکشنری: ilius/aryanpour-tei · ویرایش ۲۰۲۶٫۱۱ · پروانهٔ CC BY-SA 3.0</p>
         <p class="muted small">${faDigits(words.length)} واژه · ${faDigits(books.length)} کتاب · ${store.dictReady ? faDigits(store.dictCount.toLocaleString('en-US')) + ' مدخل دیکشنری' : ''}</p>
+        <button class="btn btn-ghost btn-small" id="tour-again-btn">${icon('sparkles', 16)} نمایش دوبارهٔ راهنمای شروع</button>
       </section>
     </div>`;
 
@@ -91,9 +135,12 @@ export async function renderSettings(container) {
   container.querySelector('#set-flow').addEventListener('change', (e) => updateSetting('readerFlow', e.target.value));
   container.querySelector('#set-tts').addEventListener('change', (e) => updateSetting('ttsEnabled', e.target.checked));
 
+  const backupStatus = container.querySelector('#backup-status');
   container.querySelector('#export-btn').addEventListener('click', async () => {
     const json = await exportBackup();
     downloadJson(`langland-backup-${new Date().toISOString().slice(0, 10)}.json`, json);
+    await updateSetting('lastBackupAt', Date.now());
+    backupStatus.innerHTML = backupStatusHtml(store.settings.lastBackupAt);
     toast('فایل پشتیبان دانلود شد');
   });
   const importInput = container.querySelector('#import-input');
@@ -102,7 +149,12 @@ export async function renderSettings(container) {
     const file = importInput.files?.[0];
     if (!file) return;
     try {
-      const count = await importBackup(await file.text());
+      const text = await file.text();
+      const summary = previewImportData(text, { words: await listWords(), books: await listBooks() });
+      if (!summary.ok) { toast(summary.error, 'error'); return; }
+      const proceed = await confirmImport(summary);
+      if (!proceed) return;
+      const count = await importBackup(text);
       toast(`${faDigits(count)} واژه بازیابی شد`);
     } catch (err) {
       toast(err.message || 'خطا در بازیابی', 'error');
@@ -110,11 +162,16 @@ export async function renderSettings(container) {
     importInput.value = '';
   });
 
-  const offlineStatus = container.querySelector('#offline-status');
   const updateOnline = () => {
-    offlineStatus.textContent = navigator.onLine
-      ? 'برنامه برای استفادهٔ آفلاین آماده است؛ پس از بارگذاری کامل، بدون اینترنت کار می‌کند.'
-      : 'شما آفلاین هستید — برنامه از حافظهٔ محلی اجرا می‌شود.';
+    const dot = container.querySelector('.net-dot');
+    const text = container.querySelector('#offline-text');
+    const online = navigator.onLine;
+    if (dot) dot.classList.toggle('online', online);
+    if (text) {
+      text.textContent = online
+        ? 'آنلاین هستید — برنامه پس از اولین بارگذاری کامل، بدون اینترنت هم کار می‌کند.'
+        : 'آفلاین هستید — برنامه از حافظهٔ همین دستگاه اجرا می‌شود و کاملاً کار می‌کند.';
+    }
   };
   updateOnline();
   window.addEventListener('online', updateOnline);
@@ -131,6 +188,11 @@ export async function renderSettings(container) {
       installBtn.hidden = true;
     });
   }
+
+  container.querySelector('#tour-again-btn').addEventListener('click', async () => {
+    await updateSetting('tourDone', false);
+    navigate('#/library');
+  });
 
   return () => {
     window.removeEventListener('online', updateOnline);

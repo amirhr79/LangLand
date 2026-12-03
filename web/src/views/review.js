@@ -20,6 +20,10 @@ const MAX_ATTEMPTS = 6;
 
 export async function renderReview(container) {
   let queue = await dueWords(); // مرتب بر اساس سررسید
+  // نام کتاب مبدأ هر واژه کنارش می‌ماند تا معنی هرگز از زمینهٔ متن جدا نشود.
+  for (const w of queue) {
+    if (!w.bookTitle && w.bookId) w.bookTitle = (await getBook(w.bookId))?.title || '';
+  }
   const counts = { [Rating.Again]: 0, [Rating.Hard]: 0, [Rating.Good]: 0, [Rating.Easy]: 0 };
   const attempts = new Map();
   const seen = new Set();
@@ -27,15 +31,8 @@ export async function renderReview(container) {
   let revealed = false;
   let finished = false;
   let waitTimer = null;
-  const bookCache = new Map();
 
   function clearWait() { if (waitTimer) { clearTimeout(waitTimer); waitTimer = null; } }
-
-  async function bookTitle(word) {
-    if (!word.bookId) return '';
-    if (!bookCache.has(word.bookId)) bookCache.set(word.bookId, (await getBook(word.bookId))?.title || '');
-    return bookCache.get(word.bookId);
-  }
 
   function insertByDue(word) {
     // درج به ترتیب سررسید تا کارت‌های یادگیری در زمان درست برگردند
@@ -66,6 +63,7 @@ export async function renderReview(container) {
           <div class="flashcard-meta">
             <span class="state-badge ${st.cls}">${st.label}</span>
             <span class="flashcard-reps">${icon('refresh', 13)} ${faDigits(word.reps ?? 0)}</span>
+            ${word.bookTitle ? `<span class="flashcard-book">${icon('book', 13)} ${escapeHtml(word.bookTitle)}</span>` : ''}
           </div>
           ${revealed ? `
             <div class="fc-head">
@@ -74,7 +72,12 @@ export async function renderReview(container) {
             </div>
             <div class="flashcard-back">
               ${meaningHtml(word.meaning)}
-              ${word.sentence ? `<blockquote class="sentence fc-sentence" dir="ltr">${escapeHtml(word.sentence)}</blockquote>` : ''}
+              ${(word.sentence || word.bookTitle) ? `
+                <div class="fc-context">
+                  <span class="fc-context-label">${icon('book', 13)} زمینهٔ واژه در متن</span>
+                  ${word.sentence ? `<blockquote class="sentence fc-sentence" dir="ltr">${escapeHtml(word.sentence)}</blockquote>` : ''}
+                  ${word.bookTitle ? `<span class="flashcard-book fc-book">${icon('book', 13)} ${escapeHtml(word.bookTitle)}</span>` : ''}
+                </div>` : ''}
             </div>
           ` : `
             <div class="flashcard-front">
@@ -110,10 +113,6 @@ export async function renderReview(container) {
     container.querySelector('#review-delete')?.addEventListener('click', async () => {
       const ok = await confirmDialog(`واژهٔ «${word.term}» حذف شود؟`, { danger: true });
       if (ok) { await deleteWord(word.id); queue.shift(); revealed = false; toast('واژه حذف شد'); draw(); }
-    });
-    bookTitle(word).then((t) => {
-      const el = container.querySelector('.flashcard-reps');
-      if (el && t) el.insertAdjacentHTML('afterend', `<span class="flashcard-book">${icon('book', 13)} ${escapeHtml(t)}</span>`);
     });
   }
 

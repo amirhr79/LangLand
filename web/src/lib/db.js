@@ -147,6 +147,12 @@ export async function reviewsForWord(wordId) {
   return db.getAllFromIndex('reviews', 'by_word', wordId);
 }
 
+export async function listReviews() {
+  const db = await getDB();
+  const reviews = await db.getAll('reviews');
+  return reviews.sort((a, b) => (b.reviewedAt ?? 0) - (a.reviewedAt ?? 0));
+}
+
 // ------------------------------------------------------------- settings ----
 
 export const DEFAULT_SETTINGS = {
@@ -156,6 +162,9 @@ export const DEFAULT_SETTINGS = {
   desiredRetention: 0.9,
   ttsEnabled: true,
   speechRate: 0.45,
+  tourDone: false,
+  tourSawMeaning: false,
+  lastBackupAt: null,
 };
 
 export async function loadSettings() {
@@ -169,6 +178,9 @@ export async function loadSettings() {
     desiredRetention: Number(map.desiredRetention ?? DEFAULT_SETTINGS.desiredRetention),
     ttsEnabled: map.ttsEnabled !== 'false',
     speechRate: Number(map.speechRate ?? DEFAULT_SETTINGS.speechRate),
+    tourDone: map.tourDone === 'true',
+    tourSawMeaning: map.tourSawMeaning === 'true',
+    lastBackupAt: map.lastBackupAt ? Number(map.lastBackupAt) : null,
   };
 }
 
