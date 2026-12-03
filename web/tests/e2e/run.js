@@ -23,11 +23,63 @@ async function gotoHash(hash, selector) {
   else await page.waitForTimeout(400);
 }
 
+// لمس واقعی (hit-tested، مثل انگشت یا ماوس کاربر) روی واژه‌ای در iframeهای کتاب
+async function tapWord(word, { regex = false, clearSelection = true } = {}) {
+  const bounds = await page.evaluate(() => {
+    const s = document.getElementById('epub-stage');
+    if (!s) return null;
+    const b = s.getBoundingClientRect();
+    return { stageL: b.left, stageR: b.right, stageT: b.top, stageB: b.bottom };
+  });
+  if (!bounds) return false;
+  for (const frame of page.frames().filter((f) => f !== page.mainFrame())) {
+    try {
+      const handle = await frame.frameElement();
+      const ir = await handle.evaluate((el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top }; });
+      const pt = await frame.evaluate(({ word, regex, clearSelection, ir, bounds }) => {
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) {
+          const t = node.textContent;
+          let idx = -1;
+          let len = word.length;
+          if (regex) {
+            const m = t.match(new RegExp(`\\b${word}\\b`, 'i'));
+            if (m) { idx = m.index; len = m[0].length; }
+          } else {
+            idx = t.indexOf(word);
+          }
+          if (idx < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, idx);
+          range.setEnd(node, idx + len);
+          const rect = range.getBoundingClientRect();
+          if (rect.width === 0 && rect.height === 0) continue;
+          const cx = ir.l + rect.left + rect.width / 2;
+          const cy = ir.t + rect.top + rect.height / 2;
+          if (!(cx > bounds.stageL + 2 && cx < bounds.stageR - 2 && cy > bounds.stageT && cy < bounds.stageB)) continue;
+          if (clearSelection) window.getSelection().removeAllRanges();
+          return { x: cx, y: cy };
+        }
+        return null;
+      }, { word, regex, clearSelection, ir, bounds });
+      if (!pt) continue;
+      await page.waitForTimeout(150);
+      await page.mouse.click(pt.x, pt.y);
+      await page.waitForTimeout(850);
+      return await page.locator('.dict-sheet-panel').count() > 0;
+    } catch { /* try the next EPUB frame */ }
+  }
+  return false;
+}
+
 try {
   await page.goto(BASE, { waitUntil: 'networkidle', timeout: 60000 });
   await page.waitForSelector('.app-header', { timeout: 15000 });
   await page.waitForSelector('.dict-badge.ready', { timeout: 90000 });
   check('app shell + offline dictionary ready', true);
+  check('skip-to-content link exists for keyboards', await page.locator('#skip-link').count() === 1);
+  check('empty state offers one primary add action', await page.locator('.empty-hero #import-btn').count() === 1 && await page.locator('.empty-hero #online-library-btn').count() === 1);
   await page.screenshot({ path: `${OUT}01-library.png` });
 
   // Default catalog and sample EPUBs are served from this same repository.
@@ -47,6 +99,9 @@ try {
   await page.waitForSelector('[data-open-book]', { timeout: 30000 });
   check('bundled public-domain EPUB hash is verified and stored locally', await page.locator('[data-open-book]').count() === 1);
   await gotoHash('#/library', '#import-btn');
+  check('quick start checklist greets new users with three steps', await page.locator('.tour-card .tour-step').count() === 3);
+  check('progress panel shows learned words, today reviews and reading amount', await page.locator('.progress-card .progress-stat').count() === 3);
+  check('continue-reading card guides where to pick up', await page.locator('.continue-card #continue-btn').count() === 1);
 
   // import sample book (auto-opens the reader)
   await page.click('#sample-btn');
@@ -56,6 +111,8 @@ try {
   // move past the cover page to chapter 1
   await page.click('#reader-next');
   await page.waitForTimeout(1800);
+  check('reading progress runs in the book direction (LTR)', await page.locator('.reader-bottom[dir="ltr"]').count() === 1);
+  check('reader edge tap zones exist for page turning', await page.locator('#edge-prev').count() === 1 && await page.locator('#edge-next').count() === 1);
   await page.screenshot({ path: `${OUT}02-reader.png` });
 
   // select the word "visitor" → floating copy/translate toolbar, NOT an auto-opened sheet
@@ -88,17 +145,13 @@ try {
     } catch { /* cross-origin frame */ }
   }
   check('selection shows floating copy/translate toolbar', toolbarShown);
-  check('translation sheet NOT auto-opened mid-selection', await page.locator('.dict-sheet-panel').count() === 0);
+  check('selection toolbar offers translate, save and copy without a redundant meaning button', await page.locator('#sel-translate').count() === 1 && await page.locator('#sel-save').count() === 1 && await page.locator('#sel-copy').count() === 1 && await page.locator('#sel-meaning').count() === 0);
+  check('translation sheet NOT auto-opened mid-selection', await page.locator('.dict-sheet-panel').count() === 0 && await page.locator('.tr-popup').count() === 0);
   await page.screenshot({ path: `${OUT}03-selection-toolbar.png` });
 
-  // tap "translate" → dictionary sheet with structured meaning
-  let sheetOpened = false;
-  if (toolbarShown) {
-    await page.click('#sel-translate');
-    await page.waitForSelector('.dict-sheet-panel', { timeout: 10000 }).catch(() => {});
-    sheetOpened = await page.locator('.dict-sheet-panel').count() > 0;
-  }
-  check('translate button opens dictionary sheet', sheetOpened);
+  // single tap on the word "visitor" → its meaning opens directly (real hit-tested click, no selection needed)
+  const sheetOpened = await tapWord('visitor');
+  check('single tap on a word opens its meaning without selecting', sheetOpened);
   if (sheetOpened) {
     await page.screenshot({ path: `${OUT}03-dict-sheet.png` });
     check('Persian meaning shown for selection', await page.locator('.dict-sheet .sense-tr').count() > 0);
@@ -131,31 +184,96 @@ try {
     }
   }
 
-  // single tap on a word → opens that word directly
-  let tapOpened = false;
-  for (const frame of page.frames().filter((f) => f !== page.mainFrame())) {
-    try {
-      const tapped = await frame.evaluate(() => {
-        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-        let node;
-        while ((node = walker.nextNode())) {
-          const idx = node.textContent.indexOf('knocked');
-          if (idx >= 0) {
-            const range = document.createRange();
-            range.setStart(node, idx); range.setEnd(node, idx + 1);
-            const rect = range.getBoundingClientRect();
-            window.getSelection().removeAllRanges();
-            document.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }));
-            return true;
-          }
-        }
-        return false;
-      });
-      if (tapped) { await page.waitForTimeout(700); tapOpened = await page.locator('.dict-sheet-panel').count() > 0; if (tapOpened) break; }
-    } catch { /* ignore */ }
-  }
+  // single tap on a word → opens that word directly (real hit-tested click)
+  const tapOpened = await tapWord('knocked');
   check('single tap opens that word individually', tapOpened);
   if (tapOpened) { await page.click('.sheet-close').catch(() => {}); await page.waitForTimeout(300); }
+
+  // select a phrase → natural translation popup next to the text (stubbed service), never word-by-word
+  await page.evaluate(() => {
+    Object.defineProperty(globalThis, 'Translator', { value: undefined, configurable: true });
+    Object.defineProperty(globalThis, 'LanguageModel', { value: undefined, configurable: true });
+  });
+  let trMode = 'fail';
+  await page.route('**/translate_a/single**', (route) => route.fulfill({
+    status: trMode === 'ok' ? 200 : 500,
+    contentType: 'application/json',
+    headers: { 'access-control-allow-origin': '*' },
+    body: trMode === 'ok'
+      ? JSON.stringify({ sentences: [{ trans: 'ترجمهٔ طبیعی و یک‌تکهٔ همین بخش است.' }], src: 'en' })
+      : '{"error":true}',
+  }));
+  await page.route('**/api.mymemory.translated.net/**', (route) => route.fulfill({
+    status: 500, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":true}',
+  }));
+  const selectPhrase = async () => {
+    for (const frame of page.frames().filter((f) => f !== page.mainFrame())) {
+      try {
+        const local = await frame.evaluate(() => {
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          let node;
+          while ((node = walker.nextNode())) {
+            const text = node.textContent;
+            if (text.trim().split(/\s+/).length >= 6) {
+              const range = document.createRange();
+              range.setStart(node, 0);
+              range.setEnd(node, Math.min(text.length, 80));
+              const sel = window.getSelection();
+              sel.removeAllRanges();
+              sel.addRange(range);
+              const r = range.getBoundingClientRect();
+              return { top: r.top, bottom: r.bottom };
+            }
+          }
+          return null;
+        });
+        if (local) {
+          await page.waitForTimeout(800);
+          const shown = await page.evaluate(() => { const t = document.getElementById('sel-toolbar'); return !!t && !t.hidden; });
+          if (shown) {
+            const frameBox = await frame.frameElement().then((h) => h.evaluate((el) => {
+              const b = el.getBoundingClientRect();
+              return { top: b.top };
+            }));
+            return { top: frameBox.top + local.top, bottom: frameBox.top + local.bottom };
+          }
+        }
+      } catch { /* try the next frame */ }
+    }
+    return null;
+  };
+  const phraseRect = await selectPhrase();
+  check('selecting a phrase shows the floating toolbar', !!phraseRect);
+  if (phraseRect) {
+    await page.click('#sel-translate');
+    await page.waitForSelector('#tr-retry', { timeout: 15000 }).catch(() => {});
+    check('translation failure shows a clear retry action', await page.locator('#tr-retry').count() === 1);
+    trMode = 'ok';
+    await page.click('#tr-retry');
+    await page.waitForSelector('#tr-fa', { timeout: 15000 }).catch(() => {});
+    const fa = ((await page.locator('#tr-fa').textContent().catch(() => '')) || '').trim();
+    check('selection translate shows one natural translation of the whole selection', fa === 'ترجمهٔ طبیعی و یک‌تکهٔ همین بخش است.');
+    check('translation popup keeps the selected source text', ((await page.locator('#tr-popup .tr-source').textContent().catch(() => '')) || '').trim().length > 0);
+    check('translation is not word-by-word glosses', await page.locator('#tr-popup .dict-entry').count() === 0 && await page.locator('#tr-popup .sense-tr').count() === 0);
+    const pb = await page.locator('#tr-popup').boundingBox().catch(() => null);
+    const vp = page.viewportSize();
+    const anchored = !!pb && pb.y >= 0 && pb.y + pb.height <= (vp?.height ?? 900) + 1
+      && (Math.abs(pb.y - phraseRect.bottom) < 170 || Math.abs(pb.y + pb.height - phraseRect.top) < 170);
+    check('translation popup opens next to the selection', anchored);
+    await page.screenshot({ path: `${OUT}03c-translate.png` });
+    await page.click('#tr-close').catch(() => {});
+    await page.waitForTimeout(250);
+  }
+
+  // edge tap zones actually turn pages (after the word-tap checks so the sample words stay on screen)
+  await page.locator('#reader-slider').fill('80');
+  await page.locator('#reader-slider').dispatchEvent('input');
+  await page.waitForTimeout(1300);
+  const edgeBefore = (await page.locator('#reader-percent').textContent()).trim();
+  await page.click('#edge-prev');
+  await page.waitForTimeout(1300);
+  const edgeAfter = (await page.locator('#reader-percent').textContent()).trim();
+  check('tap zone on the page edge turns pages', edgeBefore !== edgeAfter);
 
   // standalone dictionary: broad sourced idiom coverage, literal meaning, then an ordinary phrase
   await gotoHash('#/dictionary', '#dict-input');
@@ -174,10 +292,16 @@ try {
   check('ordinary phrase lookup still works', await page.locator('.entry-card').count() > 0);
   await page.click('[data-add]');
   await page.waitForTimeout(400);
+  check('dictionary primary action is save-for-review with clear saved state', (await page.locator('[data-add]').first().textContent()).includes('ذخیره شد'));
   await page.screenshot({ path: `${OUT}04-dictionary.png` });
 
-  // Select a sourced idiom in a real EPUB and verify the reader sheet includes the approximate literal gloss.
-  let readerIdiomShown = false;
+  await gotoHash('#/library', '.progress-card');
+  check('review-due card shows words ready for review', await page.locator('.review-due-card #review-due-btn').count() === 1);
+  check('nav marks the current page for accessibility', await page.locator('.nav-btn[aria-current="page"]').count() === 1);
+
+  // Select a sourced idiom in a real EPUB: the translate popup shows its curated meaning; a word tap opens meaning.
+  let realBookTapShown = false;
+  let idiomChipShown = false;
   try {
     await gotoHash('#/online', '.online-book-card');
     const tomCard = page.locator('.online-book-card[data-book-id="adventures-of-tom-sawyer"]');
@@ -185,6 +309,8 @@ try {
     await tomCard.locator('[data-open-book]').waitFor({ state: 'visible', timeout: 30000 });
     await tomCard.locator('[data-open-book]').click();
     await page.waitForSelector('.reader-stage iframe', { timeout: 30000 });
+    await page.click('#reader-toc');
+    await page.waitForSelector('#reader-search', { timeout: 10000 });
     await page.click('#reader-search');
     await page.fill('#book-search-input', 'in the long run');
     await page.waitForFunction(() => [...document.querySelectorAll('.search-result')].some((result) => /in the long run/i.test(result.textContent)), null, { timeout: 30000 });
@@ -218,14 +344,21 @@ try {
         const toolbar = document.getElementById('sel-toolbar');
         return toolbar && !toolbar.hidden;
       }, null, { timeout: 10000 });
+      // ترجمهٔ همان بخش: پاپ‌آپ ترجمه، اصطلاح شناخته‌شده را با معنی curated نشان می‌دهد
       await page.click('#sel-translate');
-      await page.waitForFunction(() => document.querySelector('.dict-sheet-panel .idiom-details')?.textContent.includes('واژه‌به‌واژهٔ تقریبی'), null, { timeout: 10000 });
-      readerIdiomShown = await page.locator('.dict-sheet-panel .entry-term').textContent() === 'in the long run';
+      await page.waitForSelector('#tr-popup', { timeout: 15000 });
+      await page.waitForSelector('#tr-fa', { timeout: 15000 }).catch(() => {});
+      idiomChipShown = ((await page.locator('#tr-popup .tr-idiom-chip').textContent().catch(() => '')) || '').includes('درازمدت');
+      await page.click('#tr-close').catch(() => {});
+      await page.waitForTimeout(300);
+      // یک لمس واقعی (hit-tested، مثل انگشت کاربر) روی واژه در همان کتاب واقعی → معنی بدون هیچ انتخابی
+      realBookTapShown = await tapWord('long', { regex: true });
     }
   } catch (err) {
     console.log('READER IDIOM CHECK ERROR:', err.message);
   }
-  check('reader text selection shows idiomatic meaning and approximate literal gloss', readerIdiomShown);
+  check('word tap in a real book opens its meaning without selecting', realBookTapShown);
+  check('translation popup surfaces known idioms with their curated meaning', idiomChipShown);
 
   // leitner + review
   await gotoHash('#/leitner', '.word-row');
@@ -233,13 +366,22 @@ try {
   await page.screenshot({ path: `${OUT}05-leitner.png` });
   await page.click('#start-review');
   await page.waitForSelector('.flashcard', { timeout: 15000 });
+  check('flashcard shows word with its sentence before revealing meaning', await page.locator('.flashcard-front .fc-context .fc-sentence').count() > 0);
   await page.click('#flashcard');
   await page.waitForSelector('.rating-row', { timeout: 10000 });
   check('flashcard reveal + FSRS rating buttons', await page.locator('.rating-btn').count() === 4);
+  check('keyboard guide is shown in review', await page.locator('.review-keys').count() === 1);
+  check('review keeps meaning with source sentence and book', await page.locator('.flashcard-back .fc-context .fc-sentence').count() > 0 && await page.locator('.flashcard-back .fc-book').count() > 0);
   await page.screenshot({ path: `${OUT}06-review.png` });
   await page.click('[data-rate="3"]');
   await page.waitForTimeout(600);
   check('rating advances review session', true);
+
+  // settings: backup status + import-preview promise + install/offline clarity
+  await gotoHash('#/settings', '.settings-page');
+  check('settings show last-backup status before any export', (await page.locator('#backup-status').textContent()).includes('هنوز پشتیبانی'));
+  check('install card keeps data-on-device note and Chrome install guide', await page.locator('.local-note').count() > 0 && (await page.locator('.install-guide').textContent()).includes('Chrome'));
+  check('backup import promises a change summary before applying', (await page.locator('.settings-page').textContent()).includes('خلاصهٔ تغییرات'));
 
   // offline reload via service worker
   await context.setOffline(true);

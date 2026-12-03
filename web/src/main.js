@@ -27,28 +27,46 @@ const NAV = [
 
 function renderShell() {
   app.innerHTML = `
+    <button class="skip-link" id="skip-link">رفتن به محتوای اصلی</button>
     <header class="app-header">
       <div class="brand"><img src="${iconUrl}" alt="" class="brand-icon" /><div><b>زبان‌لند</b><span class="brand-sub">یادگیری انگلیسی با کتاب</span></div></div>
-      <span class="dict-badge" id="dict-badge">${icon('wifiOff', 14)} <span>آفلاین</span></span>
+      <span class="dict-badge loading" id="dict-badge" role="status">${icon('refresh', 14)} <span>در حال آماده‌سازی دیکشنری…</span></span>
     </header>
-    <main id="view" class="app-view"></main>
-    <nav class="bottom-nav">
+    <main id="view" class="app-view" tabindex="-1"></main>
+    <nav class="bottom-nav" aria-label="ناوبری اصلی">
       ${NAV.map((n) => `<button class="nav-btn" data-route="${n.route}">${icon(n.icon, 22)}<span>${n.label}</span></button>`).join('')}
     </nav>`;
   app.querySelectorAll('.nav-btn').forEach((btn) => btn.addEventListener('click', () => navigate(`#/${btn.dataset.route}`)));
+  document.getElementById('skip-link').addEventListener('click', () => {
+    const view = document.getElementById('view');
+    view?.focus();
+    view?.scrollTo?.({ top: 0 });
+  });
 }
 
-function updateDictBadge() {
+function updateDictBadge(state = 'ready') {
   const badge = document.getElementById('dict-badge');
   if (!badge) return;
-  if (store.dictReady) {
-    badge.innerHTML = `${icon('check', 14)} <span>${faDigits(store.dictCount.toLocaleString('en-US'))} مدخل</span>`;
+  badge.classList.remove('loading', 'ready', 'error');
+  if (state === 'loading') {
+    badge.classList.add('loading');
+    badge.innerHTML = `${icon('refresh', 14)} <span>در حال آماده‌سازی دیکشنری…</span>`;
+  } else if (state === 'error') {
+    badge.classList.add('error');
+    badge.innerHTML = `${icon('info', 14)} <span>خطا در آماده‌سازی دیکشنری</span>`;
+  } else {
     badge.classList.add('ready');
+    badge.innerHTML = `${icon('check', 14)} <span>${faDigits(store.dictCount.toLocaleString('en-US'))} مدخل آماده</span>`;
   }
 }
 
 function setActiveNav(route) {
-  app.querySelectorAll('.nav-btn').forEach((btn) => btn.classList.toggle('active', btn.dataset.route === route));
+  app.querySelectorAll('.nav-btn').forEach((btn) => {
+    const active = btn.dataset.route === route;
+    btn.classList.toggle('active', active);
+    if (active) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
+  });
 }
 
 let routeGen = 0;
@@ -115,10 +133,11 @@ async function boot() {
       const { count, idiomCount } = await dictionaryCount();
       store.dictCount = count;
       store.dictIdiomCount = idiomCount;
-      updateDictBadge();
+      updateDictBadge('ready');
     })
     .catch((err) => {
       console.error(err);
+      updateDictBadge('error');
       toast('خطا در آماده‌سازی دیکشنری', 'error');
     });
 }

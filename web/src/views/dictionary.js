@@ -36,7 +36,7 @@ export async function renderDictionary(container) {
 
   function renderEntries(lookup) {
     if (!lookup.query) {
-      results.innerHTML = emptyState('dictionary', 'جستجو کنید', 'یک واژه یا عبارت انگلیسی بنویسید؛ معنی فارسی فوراً نمایش داده می‌شود.');
+      results.innerHTML = emptyState('dictionary', 'جستجو کنید', 'یک واژه یا عبارت انگلیسی بنویسید؛ معنی فارسی فوراً نمایش داده می‌شود. این دیکشنری آفلاین است و بدون اینترنت کار می‌کند.');
       return;
     }
     if (!lookup.entries.length) {
@@ -49,7 +49,7 @@ export async function renderDictionary(container) {
           ${entryHeadHtml(entry)}
           <div class="entry-actions">
             <button class="icon-btn" data-speak="${escapeHtml(entry.term)}" aria-label="تلفظ">${icon('volume', 18)}</button>
-            <button class="btn btn-small btn-primary" data-add="${escapeHtml(entry.term)}">${icon('plus', 16)} لایتنر</button>
+            <button class="btn btn-small btn-primary" data-add="${escapeHtml(entry.term)}">${icon('plus', 16)} ذخیره برای مرور</button>
           </div>
         </div>
         ${sensesHtml(entry.senses)}
@@ -69,7 +69,8 @@ export async function renderDictionary(container) {
       if (existing) { toast('این واژه قبلاً ذخیره شده'); return; }
       const now = Date.now();
       await addWord({
-        bookId: 0, term, lookupKey: key, meaning: entry.meaning, sentence: '', cfi: null,
+        bookId: 0, term, lookupKey: key, bookTitle: '',
+        meaning: entry.meaning, sentence: '', cfi: null,
         createdAt: now, state: 0, step: 0, stability: null, difficulty: null,
         due: now, lastReview: null, reps: 0, lapses: 0, elapsedDays: 0, scheduledDays: 0,
       });

@@ -2,6 +2,7 @@ import ePub, { EpubCFI } from 'epubjs';
 import { getBook, getBookFile, wordsForBook, addWord, findWord, deleteWord, updateBook } from '../lib/db.js';
 import { store, updateSetting, navigate } from '../lib/store.js';
 import { dictionaryLookup } from '../lib/dictionary.js';
+import { translateText } from '../lib/translate.js';
 import { extractSentence, normalizeTerm, faDigits } from '../lib/text.js';
 import { speak } from '../lib/tts.js';
 import { icon } from '../components/icons.js';
@@ -78,6 +79,8 @@ export async function renderReader(container, bookId) {
   let currentProgress = book.progress || 0;
   let activeSheet = null;
   let pendingSelection = null;
+  let lastSwipeAt = 0;
+  let popup = null;
   let disposed = false;
   let searchGen = 0;
 
@@ -102,23 +105,26 @@ export async function renderReader(container, bookId) {
         <button class="icon-btn" id="reader-back" aria-label="بازگشت">${icon('back', 22)}</button>
         <div class="reader-title"><b dir="auto">${escapeHtml(book.title)}</b><span id="reader-chapter" class="muted small"></span></div>
         <div class="reader-top-actions">
-          <button class="icon-btn" id="reader-search" aria-label="جستجو">${icon('search', 20)}</button>
-          <button class="icon-btn" id="reader-toc" aria-label="فهرست">${icon('list', 20)}</button>
-          <button class="icon-btn" id="reader-settings" aria-label="تنظیمات">${icon('font', 20)}</button>
+          <button class="icon-btn" id="reader-toc" aria-label="فهرست فصل‌ها">${icon('list', 20)}</button>
+          <button class="icon-btn" id="reader-settings" aria-label="تنظیمات ظاهر متن">${icon('font', 20)}</button>
         </div>
       </header>
       <div class="reader-stage" id="epub-stage"></div>
-      <footer class="reader-bottom">
-        <button class="icon-btn" id="reader-prev" aria-label="صفحه قبل">${icon('chevronRight', 22)}</button>
-        <input type="range" id="reader-slider" min="0" max="100" step="0.1" value="${Math.round(currentProgress * 100)}" />
-        <span id="reader-percent" class="reader-percent">${faDigits(Math.round(currentProgress * 100))}٪</span>
-        <button class="icon-btn" id="reader-next" aria-label="صفحه بعد">${icon('chevronLeft', 22)}</button>
+      <footer class="reader-bottom" dir="ltr">
+        <button class="icon-btn" id="reader-prev" aria-label="صفحه قبل" title="صفحه قبل">${icon('chevronLeft', 22)}</button>
+        <input type="range" id="reader-slider" min="0" max="100" step="0.1" value="${Math.round(currentProgress * 100)}" aria-label="پیشرفت مطالعه" />
+        <span id="reader-percent" class="reader-percent" dir="rtl">${faDigits(Math.round(currentProgress * 100))}٪</span>
+        <button class="icon-btn" id="reader-next" aria-label="صفحه بعد" title="صفحه بعد">${icon('chevronRight', 22)}</button>
       </footer>
-      <div class="reader-hint" id="reader-hint">${icon('sparkles', 16)} واژه را لمس کنید یا عبارت را انتخاب کنید</div>
+      <button class="reader-edge reader-edge-prev" id="edge-prev" aria-label="صفحه قبل" title="صفحه قبل"></button>
+      <button class="reader-edge reader-edge-next" id="edge-next" aria-label="صفحه بعد" title="صفحه بعد"></button>
+      <div class="reader-hint" id="reader-hint">${icon('sparkles', 16)} برای ترجمهٔ جمله یا عبارت، آن را انتخاب کنید؛ برای معنی واژه، رویش بزنید؛ برای ورق زدن، لبه‌ها یا کشیدن انگشت</div>
       <div class="sel-toolbar" id="sel-toolbar" hidden dir="rtl">
-        <button class="sel-btn" id="sel-copy">${icon('copy', 16)} کپی</button>
+        <button class="sel-btn sel-btn-primary" id="sel-translate">${icon('sparkles', 16)} ترجمه</button>
         <span class="sel-sep"></span>
-        <button class="sel-btn sel-btn-primary" id="sel-translate">${icon('dictionary', 16)} ترجمه</button>
+        <button class="sel-btn" id="sel-save">${icon('plus', 16)} ذخیره</button>
+        <span class="sel-sep"></span>
+        <button class="sel-btn" id="sel-copy">${icon('copy', 16)} کپی</button>
       </div>
     </div>`;
 
@@ -129,6 +135,7 @@ export async function renderReader(container, bookId) {
   const hint = container.querySelector('#reader-hint');
   const toolbar = container.querySelector('#sel-toolbar');
   setTimeout(() => hint.classList.add('hide'), 6000);
+  updateSliderFill();
 
   function hideToolbar() {
     toolbar.hidden = true;
@@ -142,22 +149,37 @@ export async function renderReader(container, bookId) {
     }
   }
 
-  function showToolbar(contents, rangeOrCfi) {
-    let range = typeof rangeOrCfi === 'string' ? null : rangeOrCfi;
-    if (!range) { try { range = contents.range(rangeOrCfi); } catch { /* ignore */ } }
-    if (!range) return;
+  function rangeOf(contents, rangeOrCfi) {
+    if (rangeOrCfi && typeof rangeOrCfi !== 'string') return rangeOrCfi;
+    let range = null;
+    try { range = contents.range(rangeOrCfi); } catch { /* ignore */ }
+    return range;
+  }
+
+  function selectionViewportRect(contents, rangeOrCfi) {
+    const range = rangeOf(contents, rangeOrCfi);
+    if (!range) return null;
     const rect = range.getBoundingClientRect();
     const iframe = contents.document.defaultView?.frameElement;
-    if (!iframe || !rect || (rect.width === 0 && rect.height === 0)) return;
+    if (!iframe || !rect || (rect.width === 0 && rect.height === 0)) return null;
     const ir = iframe.getBoundingClientRect();
-    const top = ir.top + rect.top;
-    const bottom = ir.top + rect.bottom;
-    const centerX = ir.left + rect.left + rect.width / 2;
+    return {
+      left: ir.left + rect.left,
+      top: ir.top + rect.top,
+      right: ir.left + rect.right,
+      bottom: ir.top + rect.bottom,
+    };
+  }
+
+  function showToolbar(contents, cfiRange) {
+    const rect = selectionViewportRect(contents, cfiRange);
+    if (!rect) return;
     toolbar.hidden = false;
     const tw = toolbar.offsetWidth, th = toolbar.offsetHeight;
+    const centerX = (rect.left + rect.right) / 2;
     const left = Math.max(8, Math.min(centerX - tw / 2, window.innerWidth - tw - 8));
-    let ttop = top - th - 10;
-    if (ttop < 8) ttop = Math.min(bottom + 10, window.innerHeight - th - 8);
+    let ttop = rect.top - th - 10;
+    if (ttop < 8) ttop = Math.min(rect.bottom + 10, window.innerHeight - th - 8);
     toolbar.style.left = `${left}px`;
     toolbar.style.top = `${ttop}px`;
   }
@@ -167,7 +189,14 @@ export async function renderReader(container, bookId) {
     const t = THEMES[store.settings.readerTheme] || THEMES.sepia;
     stage.style.background = t.bg;
     rendition.themes.register('ll', {
-      body: { 'font-family': 'Georgia, "Times New Roman", serif !important', 'line-height': '1.7 !important', background: `${t.bg} !important`, color: `${t.fg} !important` },
+      body: {
+        'font-family': 'Georgia, "Times New Roman", serif !important',
+        'line-height': `${store.settings.readerLineHeight} !important`,
+        direction: 'ltr !important',
+        'text-align': 'left !important',
+        background: `${t.bg} !important`,
+        color: `${t.fg} !important`,
+      },
       p: { margin: '0 0 0.9em !important' },
       a: { color: 'inherit !important' },
       '::selection': { background: 'rgba(124, 58, 237, 0.22)' },
@@ -284,6 +313,64 @@ export async function renderReader(container, bookId) {
     saveTimer = setTimeout(saveNow, 600);
   }
 
+  // ورق زدن با کشیدن انگشت روی متن کتاب (جهت کتاب LTR: کشیدن به چپ = صفحه بعد)
+  function attachSwipe(contents) {
+    const doc = contents?.document;
+    if (!doc || doc.__llSwipe) return;
+    doc.__llSwipe = true;
+    let startX = 0, startY = 0, startT = 0;
+    doc.addEventListener('touchstart', (e) => {
+      const t = e.touches[0];
+      if (!t) return;
+      startX = t.clientX; startY = t.clientY; startT = Date.now();
+    }, { passive: true });
+    doc.addEventListener('touchend', (e) => {
+      const t = e.changedTouches[0];
+      if (!t) return;
+      const dx = t.clientX - startX, dy = t.clientY - startY;
+      if (Math.abs(dx) >= 56 && Math.abs(dx) > Math.abs(dy) * 1.6 && Date.now() - startT < 700) {
+        lastSwipeAt = Date.now();
+        if (dx < 0) rendition?.next();
+        else rendition?.prev();
+      }
+    }, { passive: true });
+  }
+
+  function updateSliderFill() {
+    slider.style.setProperty('--pct', String(Number(slider.value) || 0));
+  }
+
+  // ذخیرهٔ واژهٔ انتخاب‌شده با پیام کوتاه و امکان «برگرداندن».
+  async function saveSelectionWord({ text, cfi, sentence }, meaningOverride) {
+    const key = normalizeTerm(text);
+    const existing = await findWord(bookId, key);
+    if (existing) { toast('این واژه قبلاً ذخیره شده'); return existing; }
+    let meaning = meaningOverride;
+    if (meaning == null) {
+      const lookup = await dictionaryLookup(text);
+      meaning = lookup.entries.map((e) => e.meaning).filter(Boolean).join('، ');
+    }
+    const now = Date.now();
+    const word = await addWord({
+      bookId, term: text, lookupKey: key, meaning, sentence, bookTitle: book.title, cfi,
+      createdAt: now, state: 0, step: 0, stability: null, difficulty: null,
+      due: now, lastReview: null, reps: 0, lapses: 0, elapsedDays: 0, scheduledDays: 0,
+    });
+    words = words.filter((w) => w.id !== word.id);
+    words.push(word);
+    applyWordColors();
+    toast('به لایتنر اضافه شد', 'info', {
+      actionLabel: 'برگرداندن',
+      onAction: async () => {
+        await deleteWord(word.id);
+        words = words.filter((w) => w.id !== word.id);
+        applyWordColors();
+        toast('برگردانده شد');
+      },
+    });
+    return word;
+  }
+
   // وقتی برنامه به پس‌زمینه می‌رود یا بسته می‌شود، پیشرفت فوراً ذخیره شود
   // (در موبایل ممکن است پاک‌سازی مسیر هرگز اجرا نشود)
   const onVisibility = () => { if (document.visibilityState === 'hidden') saveNow(); };
@@ -292,12 +379,12 @@ export async function renderReader(container, bookId) {
 
   function openSelectionSheet({ text, cfi, sentence }) {
     hideToolbar();
-    clearSelections();
     activeSheet?.close();
+    if (!store.settings.tourSawMeaning) updateSetting('tourSawMeaning', true);
     const body = document.createElement('div');
     body.className = 'dict-sheet';
     body.innerHTML = `<div class="loading">${icon('search', 18)} در حال جستجو…</div>`;
-    const sheet = openTrackedSheet({ title: 'ترجمه', body, className: 'dict-sheet-panel' });
+    const sheet = openTrackedSheet({ title: 'معنی', body, className: 'dict-sheet-panel', onClose: () => clearSelections() });
 
     dictionaryLookup(text).then(async (lookup) => {
       const key = normalizeTerm(text);
@@ -317,16 +404,7 @@ export async function renderReader(container, bookId) {
       bindSenseExpanders(body);
       body.querySelector('#sheet-speak').addEventListener('click', () => { if (!speak(text)) toast('تلفظ در دسترس نیست', 'error'); });
       body.querySelector('#sheet-save')?.addEventListener('click', async () => {
-        const now = Date.now();
-        const word = await addWord({
-          bookId, term: text, lookupKey: key, meaning, sentence, cfi,
-          createdAt: now, state: 0, step: 0, stability: null, difficulty: null,
-          due: now, lastReview: null, reps: 0, lapses: 0, elapsedDays: 0, scheduledDays: 0,
-        });
-        words = words.filter((w) => w.id !== word.id);
-        words.push(word);
-        applyWordColors();
-        toast('به لایتنر اضافه شد');
+        await saveSelectionWord({ text, cfi, sentence }, meaning);
         sheet.close();
       });
       body.querySelector('#sheet-remove')?.addEventListener('click', async () => {
@@ -339,6 +417,95 @@ export async function renderReader(container, bookId) {
     }).catch((err) => {
       body.innerHTML = `<div class="notice notice-warn">${icon('info', 18)}<span>${escapeHtml(err.message || 'خطا در جستجو')}</span></div>`;
     });
+  }
+
+  // پاپ‌آپ ترجمه درست کنار بخش انتخاب‌شده (الگوی محصولات موفق: بدون ترک متن) — نه شیت پایین صفحه
+  function closeTranslatePopup() {
+    popup?.remove();
+    popup = null;
+    window.removeEventListener('resize', closeTranslatePopup);
+  }
+
+  function positionPopup(el, rect) {
+    const w = el.offsetWidth, h = el.offsetHeight;
+    const margin = 10;
+    let left = rect ? rect.left : (window.innerWidth - w) / 2;
+    let top = rect ? rect.bottom + 10 : 80;
+    if (rect && top + h > window.innerHeight - margin) top = rect.top - h - 10;
+    left = Math.max(margin, Math.min(left, window.innerWidth - w - margin));
+    top = Math.max(margin, Math.min(top, window.innerHeight - h - margin));
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+  }
+
+  function openTranslatePopup(sel) {
+    const text = sel?.text || '';
+    if (!text) return;
+    const { cfi, sentence, rect } = sel;
+    hideToolbar();
+    activeSheet?.close();
+    closeTranslatePopup();
+
+    const el = document.createElement('div');
+    el.className = 'tr-popup';
+    el.id = 'tr-popup';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', 'ترجمهٔ بخش انتخاب‌شده');
+    el.innerHTML = `
+      <div class="tr-head">
+        <span class="tr-title">ترجمه</span>
+        <button class="icon-btn" id="tr-close" aria-label="بستن">${icon('close', 18)}</button>
+      </div>
+      <p class="tr-source" dir="ltr">${escapeHtml(text)}</p>
+      <div class="tr-result" id="tr-result"><div class="loading">${icon('search', 16)} در حال ترجمه…</div></div>`;
+    container.querySelector('.reader-screen').appendChild(el);
+    popup = el;
+    positionPopup(el, rect);
+    el.querySelector('#tr-close').addEventListener('click', closeTranslatePopup);
+    window.addEventListener('resize', closeTranslatePopup);
+
+    const run = () => {
+      const result = el.querySelector('#tr-result');
+      result.innerHTML = `<div class="loading">${icon('search', 16)} در حال ترجمه…</div>`;
+      positionPopup(el, rect);
+      // اصطلاح‌های شناخته‌شدهٔ متن (از ۶۷۵ اصطلاح curated) به‌عنوان «gloss» به موتور ترجمه داده می‌شوند
+      dictionaryLookup(text).catch(() => ({ entries: [] })).then(async (lookup) => {
+        const idiomFa = (e) => (e.senses?.[0]?.tr || []).filter(Boolean).join('، ');
+        const idioms = (lookup.entries || []).filter((e) => e.kind === 'idiom' && idiomFa(e)).slice(0, 3);
+        const hints = idioms.map((e) => ({ term: e.display || e.term, fa: idiomFa(e) }));
+        const { text: fa } = await translateText(text, { hints });
+        if (!el.isConnected) return;
+        result.innerHTML = `
+          ${idioms.length ? `<div class="tr-idioms">${idioms.map((e) => `<span class="tr-idiom-chip"><b dir="ltr">${escapeHtml(e.display || e.term)}</b> یعنی «${escapeHtml(idiomFa(e))}»</span>`).join('')}</div>` : ''}
+          <p class="tr-fa" id="tr-fa">${escapeHtml(fa)}</p>
+          <div class="tr-actions">
+            <button class="icon-btn" id="tr-speak-en" aria-label="تلفظ متن انگلیسی" title="تلفظ متن انگلیسی">${icon('volume', 20)}</button>
+            <button class="icon-btn" id="tr-speak-fa" aria-label="تلفظ ترجمه" title="تلفظ ترجمه">${icon('volume', 20)}</button>
+            <button class="icon-btn" id="tr-copy" aria-label="کپی ترجمه" title="کپی ترجمه">${icon('copy', 20)}</button>
+            <button class="btn btn-primary" id="tr-save">${icon('plus', 18)} افزودن به لایتنر</button>
+          </div>`;
+        positionPopup(el, rect);
+        result.querySelector('#tr-speak-en').addEventListener('click', () => { if (!speak(text)) toast('تلفظ در دسترس نیست', 'error'); });
+        result.querySelector('#tr-speak-fa').addEventListener('click', () => { if (!speak(fa, 'fa-IR')) toast('تلفظ در دسترس نیست', 'error'); });
+        result.querySelector('#tr-copy').addEventListener('click', () => copyText(fa));
+        result.querySelector('#tr-save').addEventListener('click', async () => {
+          try {
+            await saveSelectionWord({ text, cfi, sentence }, fa);
+            closeTranslatePopup();
+          } catch (err) {
+            toast(err.message || 'خطا در ذخیره', 'error');
+          }
+        });
+      }).catch(() => {
+        if (!el.isConnected) return;
+        result.innerHTML = `
+          <div class="notice notice-warn">${icon('info', 18)}<span>ترجمه در دسترس نیست؛ اتصال اینترنت را بررسی کنید.</span></div>
+          <div class="tr-actions"><button class="btn btn-primary" id="tr-retry">${icon('refresh', 18)} تلاش دوباره</button></div>`;
+        result.querySelector('#tr-retry').addEventListener('click', run);
+        positionPopup(el, rect);
+      });
+    };
+    run();
   }
 
   async function openSavedWord(wordId) {
@@ -383,8 +550,10 @@ export async function renderReader(container, bookId) {
     const renderItems = (items, depth = 0) => items.map((item) => `
       <button class="toc-item" data-href="${escapeHtml(item.href)}" style="padding-inline-start:${12 + depth * 16}px">${escapeHtml(item.label?.trim() || item.href)}</button>
       ${item.subitems?.length ? renderItems(item.subitems, depth + 1) : ''}`).join('');
-    body.innerHTML = toc.length ? renderItems(toc) : '<p class="muted">فهرستی یافت نشد.</p>';
+    body.innerHTML = `<button class="btn btn-ghost btn-small toc-search-btn" id="reader-search">${icon('search', 16)} جستجو در کتاب</button>` +
+      (toc.length ? renderItems(toc) : '<p class="muted">فهرستی یافت نشد.</p>');
     const sheet = openTrackedSheet({ title: 'فهرست فصل‌ها', body });
+    body.querySelector('#reader-search').addEventListener('click', () => { sheet.close(); openSearch(); });
     body.querySelectorAll('[data-href]').forEach((btn) => btn.addEventListener('click', () => {
       displayAt(btn.dataset.href);
       sheet.close();
@@ -457,6 +626,8 @@ export async function renderReader(container, bookId) {
     body.innerHTML = `
       <label class="range-label">اندازهٔ قلم: <b id="rs-font-val">${faDigits(store.settings.readerFontSize)}</b>
         <input type="range" id="rs-font" min="14" max="28" value="${store.settings.readerFontSize}" /></label>
+      <label class="range-label">فاصلهٔ خطوط: <b id="rs-line-val">${faDigits(store.settings.readerLineHeight.toFixed(2))}</b>
+        <input type="range" id="rs-line" min="1.5" max="2" step="0.05" value="${store.settings.readerLineHeight}" /></label>
       <div class="theme-buttons">
         ${Object.entries(THEMES).map(([id, t]) => `<button class="theme-btn ${store.settings.readerTheme === id ? 'active' : ''}" data-theme="${id}" style="background:${t.bg};color:${t.fg}">متن</button>`).join('')}
       </div>
@@ -470,6 +641,12 @@ export async function renderReader(container, bookId) {
       rendition.themes.fontSize(`${e.target.value}px`);
     });
     body.querySelector('#rs-font').addEventListener('change', (e) => updateSetting('readerFontSize', Number(e.target.value)));
+    body.querySelector('#rs-line').addEventListener('input', (e) => {
+      body.querySelector('#rs-line-val').textContent = faDigits(Number(e.target.value).toFixed(2));
+      store.settings.readerLineHeight = Number(e.target.value);
+      applyTheme();
+    });
+    body.querySelector('#rs-line').addEventListener('change', (e) => updateSetting('readerLineHeight', Number(e.target.value)));
     body.querySelectorAll('[data-theme]').forEach((btn) => btn.addEventListener('click', async () => {
       body.querySelectorAll('[data-theme]').forEach((b) => b.classList.toggle('active', b === btn));
       // ابتدا تنظیم ذخیره و در store اعمال شود، سپس تم و رنگ واژه‌ها از روی مقدار جدید رسم شوند
@@ -491,9 +668,7 @@ export async function renderReader(container, bookId) {
     }));
   }
 
-  container.querySelector('#sel-copy').addEventListener('click', async () => {
-    const text = pendingSelection?.text;
-    if (!text) return;
+  async function copyText(text) {
     try {
       await navigator.clipboard.writeText(text);
       toast('کپی شد');
@@ -503,12 +678,57 @@ export async function renderReader(container, bookId) {
       try { document.execCommand('copy'); toast('کپی شد'); } catch { toast('کپی ممکن نشد', 'error'); }
       ta.remove();
     }
+  }
+
+  container.querySelector('#sel-copy').addEventListener('click', async () => {
+    const text = pendingSelection?.text;
+    if (!text) return;
+    await copyText(text);
     hideToolbar();
     clearSelections();
   });
   container.querySelector('#sel-translate').addEventListener('click', () => {
-    if (pendingSelection) openSelectionSheet(pendingSelection);
+    if (pendingSelection) openTranslatePopup(pendingSelection);
   });
+  container.querySelector('#sel-save').addEventListener('click', async () => {
+    const sel = pendingSelection;
+    if (!sel) return;
+    hideToolbar();
+    try {
+      await saveSelectionWord(sel);
+      clearSelections();
+    } catch (err) {
+      toast(err.message || 'خطا در ذخیرهٔ واژه', 'error');
+    }
+  });
+
+  // گشودن معنی یک واژهٔ یافته‌شده (مشترک بین لمسِ متن و لمسِ لبه)
+  function openMeaning(hit, contents) {
+    const key = normalizeTerm(hit.text);
+    const saved = words.find((w) => w.lookupKey === key);
+    if (saved) { openSavedWord(saved.id); return; }
+    const sentence = extractSentence(pageTextOf(contents), hit.text);
+    hint.classList.add('hide');
+    openSelectionSheet({ text: hit.text, cfi: hit.cfi, sentence });
+  }
+
+  // اگر زیر نقطه‌ای از صفحه (مختصات والد) واژه‌ای از کتاب باشد معنی‌اش را باز می‌کند
+  function openWordUnderPoint(clientX, clientY) {
+    for (const c of rendition.getContents()) {
+      const doc = c?.document;
+      const win = doc?.defaultView;
+      if (!doc?.body || doc.body.childElementCount === 0 || !win) continue;
+      const rect = win.frameElement ? win.frameElement.getBoundingClientRect() : doc.documentElement.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
+      if (x < 0 || y < 0 || x > rect.width || y > rect.height) continue;
+      const hit = wordAtPoint(c, x, y);
+      if (!hit) continue;
+      openMeaning(hit, c);
+      return true;
+    }
+    return false;
+  }
 
   try {
     const buffer = await file.epub.arrayBuffer();
@@ -533,38 +753,41 @@ export async function renderReader(container, bookId) {
       const sentence = extractSentence(pageTextOf(contents), text);
       const range = selection.rangeCount ? selection.getRangeAt(0) : null;
       const cfi = range ? (canonicalCfi(contents, range) || cfiRange) : cfiRange;
-      pendingSelection = { text, cfi, sentence };
+      const rect = selectionViewportRect(contents, range || cfiRange);
+      pendingSelection = { text, cfi, sentence, rect };
       hint.classList.add('hide');
+      closeTranslatePopup();
       showToolbar(contents, range || cfiRange);
     });
 
     rendition.on('click', (event, contents) => {
-      if (event?.target?.closest?.('a')) return;
+      if (Date.now() - lastSwipeAt < 450) return; // پس از کشیدن انگشت، کلیک ناخواسته باز نشود
+      closeTranslatePopup();
+      // فقط لینک‌های واقعی (href) ناوبری می‌شوند؛ لنگرهای <a id> که EPUBها متن را در آن می‌پیچند، متن عادی‌اند
+      if (event?.target?.closest?.('a[href]')) return;
       const sel = contents?.window?.getSelection?.();
       if (sel && !sel.isCollapsed && sel.toString().trim()) return;
-      if (!toolbar.hidden) { hideToolbar(); return; }
       const hit = wordAtPoint(contents, event.clientX, event.clientY);
-      if (!hit) return;
-      const key = normalizeTerm(hit.text);
-      const saved = words.find((w) => w.lookupKey === key);
-      if (saved) { openSavedWord(saved.id); return; }
-      const sentence = extractSentence(pageTextOf(contents), hit.text);
-      hint.classList.add('hide');
-      openSelectionSheet({ text: hit.text, cfi: hit.cfi, sentence });
+      if (!toolbar.hidden) hideToolbar();
+      if (!hit) return; // لمس جای خالی فقط نوار ابزار انتخاب را می‌بندد
+      openMeaning(hit, contents);
     });
 
     rendition.on('relocated', (location) => {
       hideToolbar();
+      closeTranslatePopup();
       currentCfi = canonicalLocationCfi(location?.start?.cfi) || currentCfi;
       const pct = location?.start?.percentage ?? currentProgress;
       if (typeof pct === 'number' && !Number.isNaN(pct)) {
         currentProgress = pct;
         slider.value = String(Math.round(pct * 1000) / 10);
         percentLabel.textContent = `${faDigits(Math.round(pct * 100))}٪`;
+        updateSliderFill();
       }
       const href = location?.start?.href;
       const chapter = epub.navigation?.toc?.find((t) => t.href && href && t.href.split('#')[0] === href.split('#')[0]);
       chapterLabel.textContent = chapter?.label?.trim() || '';
+      if (chapter?.label?.trim()) updateBook(bookId, { lastChapter: chapter.label.trim() }).catch(() => {});
       scheduleSave();
       applyWordColors();
     });
@@ -572,6 +795,7 @@ export async function renderReader(container, bookId) {
     // آن‌جا رنگ‌کردن پس از relocated / display انجام می‌شود.
     rendition.on('rendered', () => {
       if (rendition.getContents().every((c) => supportsHighlights(c.window))) applyWordColors();
+      for (const c of rendition.getContents()) attachSwipe(c);
     });
 
     await rendition.display(book.lastCfi || undefined);
@@ -597,12 +821,24 @@ export async function renderReader(container, bookId) {
   container.querySelector('#reader-back').addEventListener('click', () => navigate('#/library'));
   container.querySelector('#reader-prev').addEventListener('click', () => rendition?.prev());
   container.querySelector('#reader-next').addEventListener('click', () => rendition?.next());
+  // لمس ناحیهٔ لبه: لمسِ واژه هرگز صفحه نمی‌پراند (معنی باز می‌شود)؛
+  // نوارِ بیرونی ۳۵ پیکسلیِ گوشه‌ها و جای خالی، ورق می‌زند.
+  function edgeTurn(event, dir) {
+    if (Date.now() - lastSwipeAt < 450) return; // پس از کشیدن انگشت، کلیک ناخواسته نادیده گرفته شود
+    const r = event.currentTarget.getBoundingClientRect();
+    const outerBand = dir === 'next' ? event.clientX >= r.right - 35 : event.clientX <= r.left + 35;
+    if (!outerBand && openWordUnderPoint(event.clientX, event.clientY)) return;
+    if (dir === 'prev') rendition?.prev();
+    else rendition?.next();
+  }
+  container.querySelector('#edge-prev').addEventListener('click', (e) => edgeTurn(e, 'prev'));
+  container.querySelector('#edge-next').addEventListener('click', (e) => edgeTurn(e, 'next'));
   container.querySelector('#reader-toc').addEventListener('click', openToc);
-  container.querySelector('#reader-search').addEventListener('click', openSearch);
   container.querySelector('#reader-settings').addEventListener('click', openReaderSettings);
   slider.addEventListener('input', () => {
     const pct = Number(slider.value) / 100;
     percentLabel.textContent = `${faDigits(Math.round(pct * 100))}٪`;
+    updateSliderFill();
     if (epub?.locations?.length()) {
       const cfi = epub.locations.cfiFromPercentage(pct);
       if (cfi) displayAt(cfi);
@@ -614,7 +850,8 @@ export async function renderReader(container, bookId) {
     if (e.key === 'ArrowRight') rendition?.next();
     else if (e.key === 'ArrowLeft') rendition?.prev();
     else if (e.key === 'Escape') {
-      if (!toolbar.hidden) hideToolbar();
+      if (popup) closeTranslatePopup();
+      else if (!toolbar.hidden) hideToolbar();
       else if (!activeSheet) navigate('#/library');
     }
   }
@@ -629,6 +866,7 @@ export async function renderReader(container, bookId) {
     window.removeEventListener('pagehide', saveNow);
     resizeObserver?.disconnect();
     activeSheet?.close();
+    closeTranslatePopup();
     try { rendition?.destroy(); } catch { /* ignore */ }
     try { epub?.destroy(); } catch { /* ignore */ }
   };

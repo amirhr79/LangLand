@@ -91,7 +91,7 @@ export async function renderLeitner(container) {
     listEl.innerHTML = shown.length ? shown.map((w) => `
       <button class="word-row" data-word="${w.id}">
         <span class="word-dot dot-${w.lastReview == null ? 'new' : w.state === State.Review ? ((w.stability ?? 0) >= 21 ? 'learned' : 'review') : 'learning'}"></span>
-        <span class="word-row-main"><b dir="ltr">${escapeHtml(w.term)}</b><small>${escapeHtml((w.meaning || '').split('،')[0] || '')}</small></span>
+        <span class="word-row-main"><b dir="ltr">${escapeHtml(w.term)}</b><small>${escapeHtml((w.meaning || '').split('،')[0] || '')}${w.bookTitle ? ` · ${escapeHtml(w.bookTitle)}` : ''}</small></span>
         <span class="word-due">${dueLabel(w.due, { isNew: w.lastReview == null })}</span>
       </button>`).join('') + (visible.length > shown.length
       ? `<button class="btn btn-ghost" id="show-more">نمایش ${faDigits(Math.min(PAGE_SIZE, visible.length - shown.length))} واژهٔ دیگر</button>`

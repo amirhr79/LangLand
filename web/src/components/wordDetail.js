@@ -13,6 +13,7 @@ export async function openWordDetail(wordId, { onChange, onDelete } = {}) {
   const word = await getWord(wordId);
   if (!word) return;
   const book = word.bookId ? await getBook(word.bookId) : null;
+  const bookTitle = book?.title || word.bookTitle || '';
 
   const body = document.createElement('div');
   body.className = 'word-detail';
@@ -23,7 +24,7 @@ export async function openWordDetail(wordId, { onChange, onDelete } = {}) {
     </div>
     ${meaningHtml(word.meaning)}
     ${word.sentence ? `<blockquote class="sentence" dir="ltr">${escapeHtml(word.sentence)}</blockquote>` : ''}
-    ${book ? `<p class="muted small">${icon('book', 14)} ${escapeHtml(book.title)}</p>` : ''}
+    ${bookTitle ? `<p class="muted small">${icon('book', 14)} ${escapeHtml(bookTitle)}</p>` : ''}
     <div class="fsrs-stats">
       <div><span>وضعیت</span><b>${STATE_LABEL[word.state] ?? '—'}</b></div>
       <div><span>موعد مرور</span><b>${dueLabel(word.due, { isNew: word.lastReview == null })}</b></div>

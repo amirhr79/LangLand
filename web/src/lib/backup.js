@@ -14,7 +14,7 @@ export async function exportBackup() {
       term: w.term,
       meaning: w.meaning,
       sentence: w.sentence,
-      bookTitle: w.bookId ? titles.get(w.bookId) ?? null : null,
+      bookTitle: w.bookTitle || (w.bookId ? titles.get(w.bookId) ?? null : null),
       createdAt: w.createdAt,
       card: {
         state: w.state === State.New ? 1 : w.state,
@@ -60,6 +60,45 @@ function nonNegInt(v, fallback = 0) {
 
 function text(v) {
   return typeof v === 'string' ? v.slice(0, MAX_TEXT) : '';
+}
+
+// خلاصهٔ تغییراتِ بازیابی پیش از اعمال — خالص و بدون دسترسی به دیتابیس.
+// خروجی: { ok:false, error } یا { ok:true, total, addCount, skipCount, withMeaning, withSentence, withBook, sampleTerms, exportedAt }
+export function previewImportData(jsonStr, { words: existingWords = [], books: existingBooks = [] } = {}) {
+  let data;
+  try {
+    data = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
+  } catch {
+    return { ok: false, error: 'فایل JSON معتبر نیست.' };
+  }
+  if (!data || data.app !== 'langland') {
+    return { ok: false, error: 'فایل پشتیبان معتبر نیست (مربوط به زبان‌لند نیست).' };
+  }
+  if (!Array.isArray(data.words)) return { ok: false, error: 'فایل پشتیبان معتبر نیست.' };
+
+  const titles = new Map(existingBooks.map((b) => [b.title, b.id]));
+  const existingKeys = new Set(existingWords.map((w) => `${w.bookId ?? 0}|${w.lookupKey ?? normalizeTerm(w.term)}`));
+  let addCount = 0;
+  let skipCount = 0;
+  let withMeaning = 0;
+  let withSentence = 0;
+  let withBook = 0;
+  const sampleTerms = [];
+  for (const item of data.words) {
+    if (!item || typeof item !== 'object') continue;
+    const term = String(item.term ?? '').trim();
+    if (!term) continue;
+    const bookId = item.bookTitle && titles.has(item.bookTitle) ? titles.get(item.bookTitle) : 0;
+    const key = `${bookId}|${normalizeTerm(term)}`;
+    if (existingKeys.has(key)) { skipCount++; continue; }
+    existingKeys.add(key);
+    addCount++;
+    if (String(item.meaning ?? '').trim()) withMeaning++;
+    if (String(item.sentence ?? '').trim()) withSentence++;
+    if (item.bookTitle) withBook++;
+    if (sampleTerms.length < 5) sampleTerms.push(term);
+  }
+  return { ok: true, total: data.words.length, addCount, skipCount, withMeaning, withSentence, withBook, sampleTerms, exportedAt: data.exportedAt ?? null };
 }
 
 /**

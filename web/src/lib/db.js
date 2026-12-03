@@ -210,15 +210,25 @@ export async function reviewsForWord(wordId) {
   return db.getAllFromIndex('reviews', 'by_word', wordId);
 }
 
+export async function listReviews() {
+  const db = await getDB();
+  const reviews = await db.getAll('reviews');
+  return reviews.sort((a, b) => (b.reviewedAt ?? 0) - (a.reviewedAt ?? 0));
+}
+
 // ------------------------------------------------------------- settings ----
 
 export const DEFAULT_SETTINGS = {
   readerFontSize: 18,
+  readerLineHeight: 1.7,
   readerTheme: 'sepia',
   readerFlow: 'paginated',
   desiredRetention: 0.9,
   ttsEnabled: true,
   speechRate: 0.45,
+  tourDone: false,
+  tourSawMeaning: false,
+  lastBackupAt: null,
 };
 
 export async function loadSettings() {
@@ -227,11 +237,15 @@ export async function loadSettings() {
   const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   return {
     readerFontSize: Number(map.readerFontSize ?? DEFAULT_SETTINGS.readerFontSize),
+    readerLineHeight: Math.min(2, Math.max(1.5, Number(map.readerLineHeight ?? DEFAULT_SETTINGS.readerLineHeight))),
     readerTheme: map.readerTheme ?? DEFAULT_SETTINGS.readerTheme,
     readerFlow: map.readerFlow ?? DEFAULT_SETTINGS.readerFlow,
     desiredRetention: Number(map.desiredRetention ?? DEFAULT_SETTINGS.desiredRetention),
     ttsEnabled: map.ttsEnabled !== 'false',
     speechRate: Number(map.speechRate ?? DEFAULT_SETTINGS.speechRate),
+    tourDone: map.tourDone === 'true',
+    tourSawMeaning: map.tourSawMeaning === 'true',
+    lastBackupAt: map.lastBackupAt ? Number(map.lastBackupAt) : null,
   };
 }
 

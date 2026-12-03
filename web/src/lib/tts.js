@@ -25,15 +25,19 @@ export function pickEnglishVoice(voices = []) {
     || null;
 }
 
-export function speak(text) {
+export function speak(text, lang = 'en-US') {
   if (!enabled || !ttsAvailable() || !text) return false;
   try {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'en-US';
+    utterance.lang = lang;
     utterance.rate = Math.max(0.3, Math.min(1.2, rate + 0.35));
-    const english = pickEnglishVoice(window.speechSynthesis.getVoices());
-    if (english) utterance.voice = english;
+    const voices = window.speechSynthesis.getVoices();
+    const prefix = lang.slice(0, 2).toLowerCase();
+    const picked = prefix === 'en'
+      ? pickEnglishVoice(voices)
+      : (voices.find((v) => v.lang.replace('_', '-').toLowerCase().startsWith(prefix)) ?? null);
+    if (picked) utterance.voice = picked;
     window.speechSynthesis.speak(utterance);
     return true;
   } catch {

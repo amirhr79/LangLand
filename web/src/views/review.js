@@ -20,9 +20,14 @@ const MAX_ATTEMPTS = 6;
 
 export async function renderReview(container) {
   let queue = await dueWords(); // مرتب بر اساس سررسید
+  // نام کتاب مبدأ هر واژه کنارش می‌ماند تا معنی هرگز از زمینهٔ متن جدا نشود.
+  for (const w of queue) {
+    if (!w.bookTitle && w.bookId) w.bookTitle = (await getBook(w.bookId))?.title || '';
+  }
   const counts = { [Rating.Again]: 0, [Rating.Hard]: 0, [Rating.Good]: 0, [Rating.Easy]: 0 };
   const attempts = new Map();
   const seen = new Set();
+  const nextDues = [];
   let answered = 0;
   let revealed = false;
   let finished = false;
@@ -37,12 +42,6 @@ export async function renderReview(container) {
   const bookCache = new Map();
 
   function clearWait() { if (waitTimer) { clearTimeout(waitTimer); waitTimer = null; } }
-
-  async function bookTitle(word) {
-    if (!word.bookId) return '';
-    if (!bookCache.has(word.bookId)) bookCache.set(word.bookId, (await getBook(word.bookId))?.title || '');
-    return bookCache.get(word.bookId);
-  }
 
   function insertByDue(word) {
     // درج به ترتیب سررسید تا کارت‌های یادگیری در زمان درست برگردند
@@ -63,17 +62,24 @@ export async function renderReview(container) {
     const st = STATE_META[word.state] || STATE_META[State.New];
     const remaining = queue.length;
     const progress = answered + remaining ? Math.round((answered / (answered + remaining)) * 100) : 0;
+    const contextHtml = (word.sentence || word.bookTitle) ? `
+      <div class="fc-context">
+        <span class="fc-context-label">${icon('book', 13)} زمینهٔ واژه در متن</span>
+        ${word.sentence ? `<blockquote class="sentence fc-sentence" dir="ltr">${escapeHtml(word.sentence)}</blockquote>` : ''}
+        ${word.bookTitle ? `<span class="flashcard-book fc-book">${icon('book', 13)} ${escapeHtml(word.bookTitle)}</span>` : ''}
+      </div>` : '';
     container.innerHTML = `
       <div class="review-screen">
         <header class="review-top">
-          <button class="icon-btn" id="review-exit" aria-label="خروج">${icon('close', 22)}</button>
+          <button class="icon-btn" id="review-exit" aria-label="خروج از جلسه">${icon('close', 22)}</button>
           <div class="review-progress"><div class="review-progress-bar" style="width:${progress}%"></div></div>
-          <span class="review-count">${faDigits(remaining)} کارت</span>
+          <span class="review-count">${faDigits(answered + 1)} از ${faDigits(answered + remaining)}</span>
         </header>
         <div class="flashcard ${revealed ? 'revealed' : ''}" id="flashcard" tabindex="0" role="button" aria-label="نمایش معنی">
           <div class="flashcard-meta">
             <span class="state-badge ${st.cls}">${st.label}</span>
             <span class="flashcard-reps">${icon('refresh', 13)} ${faDigits(word.reps ?? 0)}</span>
+            ${word.bookTitle ? `<span class="flashcard-book">${icon('book', 13)} ${escapeHtml(word.bookTitle)}</span>` : ''}
           </div>
           ${revealed ? `
             <div class="fc-head">
@@ -82,12 +88,13 @@ export async function renderReview(container) {
             </div>
             <div class="flashcard-back">
               ${meaningHtml(word.meaning)}
-              ${word.sentence ? `<blockquote class="sentence fc-sentence" dir="ltr">${escapeHtml(word.sentence)}</blockquote>` : ''}
+              ${contextHtml}
             </div>
           ` : `
             <div class="flashcard-front">
               <h2 dir="ltr">${escapeHtml(word.term)}</h2>
               <button class="icon-btn" id="review-speak" aria-label="تلفظ">${icon('volume', 22)}</button>
+              ${contextHtml}
               <span class="flashcard-hint">برای دیدن معنی لمس کنید</span>
             </div>
           `}
@@ -101,6 +108,7 @@ export async function renderReview(container) {
                 <span class="rating-key">${faDigits(RATING_META[r].key)}</span>
               </button>`).join('')}
           </div>
+          <p class="review-keys">کلید <b>Space</b> نمایش پاسخ · کلیدهای <b>${faDigits(1)}</b> تا <b>${faDigits(4)}</b> برای ارزیابی</p>
           <div class="review-tools">
             <button class="btn btn-ghost btn-small" id="review-edit">${icon('edit', 16)} ویرایش</button>
             <button class="btn btn-ghost btn-small" id="review-delete">${icon('trash', 16)} حذف</button>
@@ -133,10 +141,6 @@ export async function renderReview(container) {
       toast('واژه حذف شد');
       draw();
     });
-    bookTitle(word).then((t) => {
-      const el = container.querySelector('.flashcard-reps');
-      if (el && t) el.insertAdjacentHTML('afterend', `<span class="flashcard-book">${icon('book', 13)} ${escapeHtml(t)}</span>`);
-    });
   }
 
   function drawWaiting(word) {
@@ -151,7 +155,7 @@ export async function renderReview(container) {
           <header class="review-top">
             <button class="icon-btn" id="review-exit" aria-label="خروج">${icon('close', 22)}</button>
             <div class="review-progress"><div class="review-progress-bar" style="width:100%"></div></div>
-            <span class="review-count">${faDigits(queue.length)} کارت</span>
+            <span class="review-count">${faDigits(answered + 1)} از ${faDigits(answered + queue.length)}</span>
           </header>
           <div class="review-waiting">
             ${icon('refresh', 48)}
@@ -199,6 +203,7 @@ export async function renderReview(container) {
     if (earlyId === word.id) earlyId = null;
     counts[grade]++;
     answered++;
+    nextDues.push(updated.due);
     const delay = updated.due - Date.now();
     const tries = attempts.get(word.id) || 0;
     const stillLearning = updated.state === State.Learning || updated.state === State.Relearning;
@@ -217,12 +222,17 @@ export async function renderReview(container) {
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
     const recalled = counts[Rating.Good] + counts[Rating.Easy];
     const pct = total ? Math.round((recalled / total) * 100) : 0;
+    const soon = nextDues.filter((d) => d <= Date.now() + 24 * 3600 * 1000).length;
+    const nextDueText = soon
+      ? `${faDigits(soon)} کارت تا فردا دوباره نمایش داده می‌شود.`
+      : 'کارت‌ها برای روزهای بعد برنامه‌ریزی شدند.';
     container.innerHTML = `
       <div class="review-screen">
         <div class="review-summary">
           ${icon('sparkles', 56)}
           <h2>مرور تمام شد!</h2>
           <p class="muted">${faDigits(seen.size)} واژه · ${faDigits(total)} پاسخ</p>
+          <p class="muted small">${nextDueText}</p>
           <div class="summary-accuracy"><b>${faDigits(pct)}٪</b><span>یادآوری موفق</span></div>
           <div class="summary-counts">
             ${[Rating.Again, Rating.Hard, Rating.Good, Rating.Easy].map((r) => `<div class="summary-count rating-${RATING_META[r].color}"><b>${faDigits(counts[r])}</b><span>${RATING_META[r].label}</span></div>`).join('')}
