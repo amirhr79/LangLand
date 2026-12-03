@@ -2,6 +2,7 @@ import ePub from 'epubjs';
 import { getBook, getBookFile, wordsForBook, addWord, findWord, deleteWord, updateBook } from '../lib/db.js';
 import { store, updateSetting, navigate } from '../lib/store.js';
 import { dictionaryLookup } from '../lib/dictionary.js';
+import { translateText } from '../lib/translate.js';
 import { extractSentence, normalizeTerm, faDigits } from '../lib/text.js';
 import { speak } from '../lib/tts.js';
 import { icon } from '../components/icons.js';
@@ -88,9 +89,11 @@ export async function renderReader(container, bookId) {
       </footer>
       <button class="reader-edge reader-edge-prev" id="edge-prev" aria-label="صفحه قبل" title="صفحه قبل"></button>
       <button class="reader-edge reader-edge-next" id="edge-next" aria-label="صفحه بعد" title="صفحه بعد"></button>
-      <div class="reader-hint" id="reader-hint">${icon('sparkles', 16)} برای ورق زدن، لبه‌های صفحه را لمس کنید یا انگشت را بکشید؛ برای معنی، روی واژه بزنید</div>
+      <div class="reader-hint" id="reader-hint">${icon('sparkles', 16)} برای ترجمهٔ جمله یا عبارت، آن را انتخاب کنید؛ برای معنی واژه، رویش بزنید؛ برای ورق زدن، لبه‌ها یا کشیدن انگشت</div>
       <div class="sel-toolbar" id="sel-toolbar" hidden dir="rtl">
-        <button class="sel-btn sel-btn-primary" id="sel-translate">${icon('dictionary', 16)} معنی</button>
+        <button class="sel-btn sel-btn-primary" id="sel-translate">${icon('sparkles', 16)} ترجمه</button>
+        <span class="sel-sep"></span>
+        <button class="sel-btn" id="sel-meaning">${icon('dictionary', 16)} معنی</button>
         <span class="sel-sep"></span>
         <button class="sel-btn" id="sel-save">${icon('plus', 16)} ذخیره</button>
         <span class="sel-sep"></span>
@@ -317,6 +320,49 @@ export async function renderReader(container, bookId) {
     });
   }
 
+  // ترجمهٔ طبیعی و یک‌تکهٔ بخش انتخاب‌شده (نه کلمه‌به‌کلمه)
+  function openTranslateSheet(sel) {
+    const text = sel?.text || '';
+    if (!text) return;
+    const { cfi, sentence } = sel;
+    hideToolbar();
+    activeSheet?.close();
+    const body = document.createElement('div');
+    body.className = 'dict-sheet translate-sheet';
+    const sheet = openSheet({ title: 'ترجمه', body, className: 'dict-sheet-panel', onClose: () => clearSelections() });
+    activeSheet = sheet;
+
+    const run = () => {
+      body.innerHTML = `<div class="loading">${icon('search', 18)} در حال ترجمه…</div>`;
+      translateText(text).then((fa) => {
+        body.innerHTML = `
+          <blockquote class="sentence" dir="ltr">${escapeHtml(text)}</blockquote>
+          <div class="translate-fa" id="translate-fa">${escapeHtml(fa)}</div>
+          <div class="btn-row dict-sheet-actions">
+            <button class="icon-btn" id="tr-speak" aria-label="تلفظ">${icon('volume', 20)}</button>
+            <button class="icon-btn" id="tr-copy" aria-label="کپی ترجمه">${icon('copy', 20)}</button>
+            <button class="btn btn-primary" id="tr-save">${icon('plus', 18)} افزودن به لایتنر</button>
+          </div>`;
+        body.querySelector('#tr-speak').addEventListener('click', () => { if (!speak(text)) toast('تلفظ در دسترس نیست', 'error'); });
+        body.querySelector('#tr-copy').addEventListener('click', () => copyText(fa));
+        body.querySelector('#tr-save').addEventListener('click', async () => {
+          try {
+            await saveSelectionWord({ text, cfi, sentence }, fa);
+            sheet.close();
+          } catch (err) {
+            toast(err.message || 'خطا در ذخیره', 'error');
+          }
+        });
+      }).catch(() => {
+        body.innerHTML = `
+          <div class="notice notice-warn">${icon('info', 18)}<span>ترجمه در دسترس نیست؛ اتصال اینترنت را بررسی کنید.</span></div>
+          <div class="btn-row dict-sheet-actions"><button class="btn btn-primary" id="tr-retry">${icon('refresh', 18)} تلاش دوباره</button></div>`;
+        body.querySelector('#tr-retry').addEventListener('click', run);
+      });
+    };
+    run();
+  }
+
   async function openSavedWord(wordId) {
     const word = words.find((w) => w.id === wordId);
     if (!word) return;
@@ -448,9 +494,7 @@ export async function renderReader(container, bookId) {
     }));
   }
 
-  container.querySelector('#sel-copy').addEventListener('click', async () => {
-    const text = pendingSelection?.text;
-    if (!text) return;
+  async function copyText(text) {
     try {
       await navigator.clipboard.writeText(text);
       toast('کپی شد');
@@ -460,10 +504,19 @@ export async function renderReader(container, bookId) {
       try { document.execCommand('copy'); toast('کپی شد'); } catch { toast('کپی ممکن نشد', 'error'); }
       ta.remove();
     }
+  }
+
+  container.querySelector('#sel-copy').addEventListener('click', async () => {
+    const text = pendingSelection?.text;
+    if (!text) return;
+    await copyText(text);
     hideToolbar();
     clearSelections();
   });
   container.querySelector('#sel-translate').addEventListener('click', () => {
+    if (pendingSelection) openTranslateSheet(pendingSelection);
+  });
+  container.querySelector('#sel-meaning').addEventListener('click', () => {
     if (pendingSelection) openSelectionSheet(pendingSelection);
   });
   container.querySelector('#sel-save').addEventListener('click', async () => {

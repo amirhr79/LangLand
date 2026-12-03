@@ -95,18 +95,18 @@ try {
     } catch { /* cross-origin frame */ }
   }
   check('selection shows floating copy/translate toolbar', toolbarShown);
-  check('selection toolbar offers meaning, save and copy', await page.locator('#sel-translate').count() === 1 && await page.locator('#sel-save').count() === 1 && await page.locator('#sel-copy').count() === 1);
+  check('selection toolbar offers translate, meaning, save and copy', await page.locator('#sel-translate').count() === 1 && await page.locator('#sel-meaning').count() === 1 && await page.locator('#sel-save').count() === 1 && await page.locator('#sel-copy').count() === 1);
   check('translation sheet NOT auto-opened mid-selection', await page.locator('.dict-sheet-panel').count() === 0);
   await page.screenshot({ path: `${OUT}03-selection-toolbar.png` });
 
-  // tap "translate" → dictionary sheet with structured meaning
+  // tap "meaning" → dictionary sheet with structured meaning
   let sheetOpened = false;
   if (toolbarShown) {
-    await page.click('#sel-translate');
+    await page.click('#sel-meaning');
     await page.waitForSelector('.dict-sheet-panel', { timeout: 10000 }).catch(() => {});
     sheetOpened = await page.locator('.dict-sheet-panel').count() > 0;
   }
-  check('translate button opens dictionary sheet', sheetOpened);
+  check('meaning button opens dictionary sheet', sheetOpened);
   if (sheetOpened) {
     await page.screenshot({ path: `${OUT}03-dict-sheet.png` });
     check('Persian meaning shown for selection', await page.locator('.dict-sheet .sense-tr').count() > 0);
@@ -164,6 +164,64 @@ try {
   }
   check('single tap opens that word individually', tapOpened);
   if (tapOpened) { await page.click('.sheet-close').catch(() => {}); await page.waitForTimeout(300); }
+
+  // select a phrase → natural translation of the WHOLE selection (stubbed service), never word-by-word
+  await page.evaluate(() => { Object.defineProperty(globalThis, 'Translator', { value: undefined, configurable: true }); });
+  let trMode = 'fail';
+  await page.route('**/translate_a/single**', (route) => route.fulfill({
+    status: trMode === 'ok' ? 200 : 500,
+    contentType: 'application/json',
+    headers: { 'access-control-allow-origin': '*' },
+    body: trMode === 'ok'
+      ? JSON.stringify([[['ترجمهٔ طبیعی و یک‌تکهٔ همین بخش است.', 'src', null, null, 3]], null, 'en'])
+      : '{"error":true}',
+  }));
+  const selectPhrase = async () => {
+    for (const frame of page.frames().filter((f) => f !== page.mainFrame())) {
+      try {
+        const ok = await frame.evaluate(() => {
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          let node;
+          while ((node = walker.nextNode())) {
+            const text = node.textContent;
+            if (text.trim().split(/\s+/).length >= 6) {
+              const range = document.createRange();
+              range.setStart(node, 0);
+              range.setEnd(node, Math.min(text.length, 80));
+              const sel = window.getSelection();
+              sel.removeAllRanges();
+              sel.addRange(range);
+              return true;
+            }
+          }
+          return false;
+        });
+        if (ok) {
+          await page.waitForTimeout(800);
+          const shown = await page.evaluate(() => { const t = document.getElementById('sel-toolbar'); return !!t && !t.hidden; });
+          if (shown) return true;
+        }
+      } catch { /* try the next frame */ }
+    }
+    return false;
+  };
+  const phraseSelected = await selectPhrase();
+  check('selecting a phrase shows the floating toolbar', phraseSelected);
+  if (phraseSelected) {
+    await page.click('#sel-translate');
+    await page.waitForSelector('#tr-retry', { timeout: 10000 }).catch(() => {});
+    check('translation failure shows a clear retry action', await page.locator('#tr-retry').count() === 1);
+    trMode = 'ok';
+    await page.click('#tr-retry');
+    await page.waitForSelector('#translate-fa', { timeout: 10000 }).catch(() => {});
+    const fa = ((await page.locator('#translate-fa').textContent().catch(() => '')) || '').trim();
+    check('selection translate shows one natural translation of the whole selection', fa === 'ترجمهٔ طبیعی و یک‌تکهٔ همین بخش است.');
+    check('translation sheet keeps the selected source text', await page.locator('.translate-sheet .sentence').count() === 1);
+    check('translation is not word-by-word glosses', await page.locator('.dict-sheet-panel .sense-tr').count() === 0 && await page.locator('.dict-sheet-panel .dict-entry').count() === 0);
+    await page.screenshot({ path: `${OUT}03c-translate.png` });
+    await page.click('.sheet-close').catch(() => {});
+    await page.waitForTimeout(300);
+  }
 
   // edge tap zones actually turn pages (after the word-tap checks so the sample words stay on screen)
   await page.locator('#reader-slider').fill('80');
@@ -243,7 +301,7 @@ try {
         const toolbar = document.getElementById('sel-toolbar');
         return toolbar && !toolbar.hidden;
       }, null, { timeout: 10000 });
-      await page.click('#sel-translate');
+      await page.click('#sel-meaning');
       await page.waitForFunction(() => document.querySelector('.dict-sheet-panel .idiom-details')?.textContent.includes('واژه‌به‌واژهٔ تقریبی'), null, { timeout: 10000 });
       readerIdiomShown = await page.locator('.dict-sheet-panel .entry-term').textContent() === 'in the long run';
     }
