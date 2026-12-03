@@ -23,6 +23,56 @@ async function gotoHash(hash, selector) {
   else await page.waitForTimeout(400);
 }
 
+// لمس واقعی (hit-tested، مثل انگشت یا ماوس کاربر) روی واژه‌ای در iframeهای کتاب
+async function tapWord(word, { regex = false, clearSelection = true } = {}) {
+  const bounds = await page.evaluate(() => {
+    const s = document.getElementById('epub-stage');
+    if (!s) return null;
+    const b = s.getBoundingClientRect();
+    return { stageL: b.left, stageR: b.right, stageT: b.top, stageB: b.bottom };
+  });
+  if (!bounds) return false;
+  for (const frame of page.frames().filter((f) => f !== page.mainFrame())) {
+    try {
+      const handle = await frame.frameElement();
+      const ir = await handle.evaluate((el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top }; });
+      const pt = await frame.evaluate(({ word, regex, clearSelection, ir, bounds }) => {
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) {
+          const t = node.textContent;
+          let idx = -1;
+          let len = word.length;
+          if (regex) {
+            const m = t.match(new RegExp(`\\b${word}\\b`, 'i'));
+            if (m) { idx = m.index; len = m[0].length; }
+          } else {
+            idx = t.indexOf(word);
+          }
+          if (idx < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, idx);
+          range.setEnd(node, idx + len);
+          const rect = range.getBoundingClientRect();
+          if (rect.width === 0 && rect.height === 0) continue;
+          const cx = ir.l + rect.left + rect.width / 2;
+          const cy = ir.t + rect.top + rect.height / 2;
+          if (!(cx > bounds.stageL + 2 && cx < bounds.stageR - 2 && cy > bounds.stageT && cy < bounds.stageB)) continue;
+          if (clearSelection) window.getSelection().removeAllRanges();
+          return { x: cx, y: cy };
+        }
+        return null;
+      }, { word, regex, clearSelection, ir, bounds });
+      if (!pt) continue;
+      await page.waitForTimeout(150);
+      await page.mouse.click(pt.x, pt.y);
+      await page.waitForTimeout(850);
+      return await page.locator('.dict-sheet-panel').count() > 0;
+    } catch { /* try the next EPUB frame */ }
+  }
+  return false;
+}
+
 try {
   await page.goto(BASE, { waitUntil: 'networkidle', timeout: 60000 });
   await page.waitForSelector('.app-header', { timeout: 15000 });
@@ -99,33 +149,8 @@ try {
   check('translation sheet NOT auto-opened mid-selection', await page.locator('.dict-sheet-panel').count() === 0 && await page.locator('.tr-popup').count() === 0);
   await page.screenshot({ path: `${OUT}03-selection-toolbar.png` });
 
-  // single tap on the word "visitor" → its meaning opens directly (no selection needed)
-  let sheetOpened = false;
-  for (const frame of page.frames().filter((f) => f !== page.mainFrame())) {
-    try {
-      const tapped = await frame.evaluate(() => {
-        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-        let node;
-        while ((node = walker.nextNode())) {
-          const idx = node.textContent.indexOf('visitor');
-          if (idx >= 0) {
-            window.getSelection().removeAllRanges();
-            const range = document.createRange();
-            range.setStart(node, idx); range.setEnd(node, idx + 1);
-            const rect = range.getBoundingClientRect();
-            document.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }));
-            return true;
-          }
-        }
-        return false;
-      });
-      if (tapped) {
-        await page.waitForTimeout(700);
-        sheetOpened = await page.locator('.dict-sheet-panel').count() > 0;
-        if (sheetOpened) break;
-      }
-    } catch { /* ignore */ }
-  }
+  // single tap on the word "visitor" → its meaning opens directly (real hit-tested click, no selection needed)
+  const sheetOpened = await tapWord('visitor');
   check('single tap on a word opens its meaning without selecting', sheetOpened);
   if (sheetOpened) {
     await page.screenshot({ path: `${OUT}03-dict-sheet.png` });
@@ -159,29 +184,8 @@ try {
     }
   }
 
-  // single tap on a word → opens that word directly
-  let tapOpened = false;
-  for (const frame of page.frames().filter((f) => f !== page.mainFrame())) {
-    try {
-      const tapped = await frame.evaluate(() => {
-        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-        let node;
-        while ((node = walker.nextNode())) {
-          const idx = node.textContent.indexOf('knocked');
-          if (idx >= 0) {
-            const range = document.createRange();
-            range.setStart(node, idx); range.setEnd(node, idx + 1);
-            const rect = range.getBoundingClientRect();
-            window.getSelection().removeAllRanges();
-            document.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }));
-            return true;
-          }
-        }
-        return false;
-      });
-      if (tapped) { await page.waitForTimeout(700); tapOpened = await page.locator('.dict-sheet-panel').count() > 0; if (tapOpened) break; }
-    } catch { /* ignore */ }
-  }
+  // single tap on a word → opens that word directly (real hit-tested click)
+  const tapOpened = await tapWord('knocked');
   check('single tap opens that word individually', tapOpened);
   if (tapOpened) { await page.click('.sheet-close').catch(() => {}); await page.waitForTimeout(300); }
 
@@ -347,32 +351,8 @@ try {
       idiomChipShown = ((await page.locator('#tr-popup .tr-idiom-chip').textContent().catch(() => '')) || '').includes('درازمدت');
       await page.click('#tr-close').catch(() => {});
       await page.waitForTimeout(300);
-      // یک لمس روی واژه در همان کتاب واقعی → معنی واژه بدون هیچ انتخابی
-      for (const frame of page.frames().filter((f) => f !== page.mainFrame())) {
-        try {
-          const tapped = await frame.evaluate(() => {
-            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-            let node;
-            while ((node = walker.nextNode())) {
-              const idx = node.textContent.indexOf('long');
-              if (idx >= 0) {
-                window.getSelection().removeAllRanges();
-                const range = document.createRange();
-                range.setStart(node, idx); range.setEnd(node, idx + 4);
-                const rect = range.getBoundingClientRect();
-                document.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }));
-                return true;
-              }
-            }
-            return false;
-          });
-          if (tapped) {
-            await page.waitForTimeout(700);
-            realBookTapShown = await page.locator('.dict-sheet-panel').count() > 0;
-            if (realBookTapShown) break;
-          }
-        } catch { /* try the next EPUB frame */ }
-      }
+      // یک لمس واقعی (hit-tested، مثل انگشت کاربر) روی واژه در همان کتاب واقعی → معنی بدون هیچ انتخابی
+      realBookTapShown = await tapWord('long', { regex: true });
     }
   } catch (err) {
     console.log('READER IDIOM CHECK ERROR:', err.message);

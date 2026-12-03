@@ -582,6 +582,34 @@ export async function renderReader(container, bookId) {
     }
   });
 
+  // گشودن معنی یک واژهٔ یافته‌شده (مشترک بین لمسِ متن و لمسِ لبه)
+  function openMeaning(hit, contents) {
+    const key = normalizeTerm(hit.text);
+    const saved = words.find((w) => w.lookupKey === key);
+    if (saved) { openSavedWord(saved.id); return; }
+    const sentence = extractSentence(pageTextOf(contents), hit.text);
+    hint.classList.add('hide');
+    openSelectionSheet({ text: hit.text, cfi: hit.cfi, sentence });
+  }
+
+  // اگر زیر نقطه‌ای از صفحه (مختصات والد) واژه‌ای از کتاب باشد معنی‌اش را باز می‌کند
+  function openWordUnderPoint(clientX, clientY) {
+    for (const c of rendition.getContents()) {
+      const doc = c?.document;
+      const win = doc?.defaultView;
+      if (!doc?.body || doc.body.childElementCount === 0 || !win) continue;
+      const rect = win.frameElement ? win.frameElement.getBoundingClientRect() : doc.documentElement.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
+      if (x < 0 || y < 0 || x > rect.width || y > rect.height) continue;
+      const hit = wordAtPoint(c, x, y);
+      if (!hit) continue;
+      openMeaning(hit, c);
+      return true;
+    }
+    return false;
+  }
+
   try {
     const buffer = await file.epub.arrayBuffer();
     epub = ePub(buffer);
@@ -613,18 +641,14 @@ export async function renderReader(container, bookId) {
     rendition.on('click', (event, contents) => {
       if (Date.now() - lastSwipeAt < 450) return; // پس از کشیدن انگشت، کلیک ناخواسته باز نشود
       closeTranslatePopup();
-      if (event?.target?.closest?.('a')) return;
+      // فقط لینک‌های واقعی (href) ناوبری می‌شوند؛ لنگرهای <a id> که EPUBها متن را در آن می‌پیچند، متن عادی‌اند
+      if (event?.target?.closest?.('a[href]')) return;
       const sel = contents?.window?.getSelection?.();
       if (sel && !sel.isCollapsed && sel.toString().trim()) return;
       const hit = wordAtPoint(contents, event.clientX, event.clientY);
       if (!toolbar.hidden) hideToolbar();
       if (!hit) return; // لمس جای خالی فقط نوار ابزار انتخاب را می‌بندد
-      const key = normalizeTerm(hit.text);
-      const saved = words.find((w) => w.lookupKey === key);
-      if (saved) { openSavedWord(saved.id); return; }
-      const sentence = extractSentence(pageTextOf(contents), hit.text);
-      hint.classList.add('hide');
-      openSelectionSheet({ text: hit.text, cfi: hit.cfi, sentence });
+      openMeaning(hit, contents);
     });
 
     rendition.on('relocated', (location) => {
@@ -672,8 +696,18 @@ export async function renderReader(container, bookId) {
   container.querySelector('#reader-back').addEventListener('click', () => navigate('#/library'));
   container.querySelector('#reader-prev').addEventListener('click', () => rendition?.prev());
   container.querySelector('#reader-next').addEventListener('click', () => rendition?.next());
-  container.querySelector('#edge-prev').addEventListener('click', () => rendition?.prev());
-  container.querySelector('#edge-next').addEventListener('click', () => rendition?.next());
+  // لمس ناحیهٔ لبه: لمسِ واژه هرگز صفحه نمی‌پراند (معنی باز می‌شود)؛
+  // نوارِ بیرونی ۳۵ پیکسلیِ گوشه‌ها و جای خالی، ورق می‌زند.
+  function edgeTurn(event, dir) {
+    if (Date.now() - lastSwipeAt < 450) return; // پس از کشیدن انگشت، کلیک ناخواسته نادیده گرفته شود
+    const r = event.currentTarget.getBoundingClientRect();
+    const outerBand = dir === 'next' ? event.clientX >= r.right - 35 : event.clientX <= r.left + 35;
+    if (!outerBand && openWordUnderPoint(event.clientX, event.clientY)) return;
+    if (dir === 'prev') rendition?.prev();
+    else rendition?.next();
+  }
+  container.querySelector('#edge-prev').addEventListener('click', (e) => edgeTurn(e, 'prev'));
+  container.querySelector('#edge-next').addEventListener('click', (e) => edgeTurn(e, 'next'));
   container.querySelector('#reader-toc').addEventListener('click', openToc);
   container.querySelector('#reader-settings').addEventListener('click', openReaderSettings);
   slider.addEventListener('input', () => {
