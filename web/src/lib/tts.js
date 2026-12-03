@@ -10,6 +10,21 @@ export function ttsAvailable() {
   return typeof window !== 'undefined' && 'speechSynthesis' in window;
 }
 
+/**
+ * صدای انگلیسی را انتخاب می‌کند و صدای محلی (localService) را ترجیح می‌دهد،
+ * چون صداهای غیرمحلی ممکن است متن را برای پردازش به سرور بفرستند و آفلاین کار نکنند.
+ * ترتیب: محلی en-US → محلی en-* → هر en-US → هر en-*.
+ */
+export function pickEnglishVoice(voices = []) {
+  const en = voices.filter((v) => /^en([-_]|$)/i.test(v.lang || ''));
+  const us = (v) => /^en[-_]us$/i.test(v.lang || '');
+  return en.find((v) => v.localService && us(v))
+    || en.find((v) => v.localService)
+    || en.find(us)
+    || en[0]
+    || null;
+}
+
 export function speak(text) {
   if (!enabled || !ttsAvailable() || !text) return false;
   try {
@@ -17,8 +32,7 @@ export function speak(text) {
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'en-US';
     utterance.rate = Math.max(0.3, Math.min(1.2, rate + 0.35));
-    const voices = window.speechSynthesis.getVoices();
-    const english = voices.find((v) => /^en([-_]|$)/i.test(v.lang));
+    const english = pickEnglishVoice(window.speechSynthesis.getVoices());
     if (english) utterance.voice = english;
     window.speechSynthesis.speak(utterance);
     return true;
