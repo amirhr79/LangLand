@@ -7,7 +7,7 @@ import { speak } from '../lib/tts.js';
 import { icon } from '../components/icons.js';
 import { openSheet, toast, escapeHtml, confirmDialog } from '../components/ui.js';
 import { openWordDetail } from '../components/wordDetail.js';
-import { sensesHtml, entryHeadHtml, bindSenseExpanders, meaningHtml } from '../components/senses.js';
+import { sensesHtml, entryHeadHtml, idiomDetailsHtml, bindSenseExpanders, meaningHtml } from '../components/senses.js';
 
 const THEMES = {
   light: { bg: '#FFFFFF', fg: '#1A1A1A' },
@@ -218,7 +218,7 @@ export async function renderReader(container, bookId) {
       const key = normalizeTerm(text);
       const existing = await findWord(bookId, key);
       const meaning = lookup.entries.map((e) => e.meaning).filter(Boolean).join('، ');
-      const entriesHtml = lookup.entries.map((e) => `<div class="dict-entry">${entryHeadHtml(e)}${sensesHtml(e.senses)}</div>`).join('');
+      const entriesHtml = lookup.entries.map((e) => `<div class="dict-entry">${entryHeadHtml(e)}${sensesHtml(e.senses)}${idiomDetailsHtml(e)}</div>`).join('');
       body.innerHTML = `
         ${lookup.entries.length ? entriesHtml : `<div class="notice notice-warn">${icon('info', 18)}<span>معنی پیدا نشد.</span></div>`}
         ${lookup.notFound.length ? `<div class="chips not-found">${lookup.notFound.map((w) => `<span class="chip chip-muted" dir="ltr">${escapeHtml(w)}</span>`).join('')}</div>` : ''}

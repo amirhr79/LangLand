@@ -43,7 +43,8 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,woff2,png,svg,gz,epub,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,woff2,png,jpg,jpeg,svg,gz,epub,json,webmanifest}'],
+        globIgnores: ['catalog/**/*.epub'],
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,

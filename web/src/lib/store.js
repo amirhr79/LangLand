@@ -6,6 +6,7 @@ export const store = {
   settings: { ...DEFAULT_SETTINGS },
   dictReady: false,
   dictCount: 0,
+  dictIdiomCount: 0,
   installPrompt: null,
 };
 

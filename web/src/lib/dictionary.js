@@ -36,6 +36,6 @@ export function dictionaryLookup(raw) {
 }
 
 export function dictionaryCount() {
-  if (!readyPromise) return Promise.resolve({ count: 0 });
+  if (!readyPromise) return Promise.resolve({ count: 0, idiomCount: 0 });
   return readyPromise.then(() => rpc('count'));
 }
