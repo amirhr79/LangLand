@@ -61,6 +61,8 @@ try {
   // move past the cover page to chapter 1
   await page.click('#reader-next');
   await page.waitForTimeout(1800);
+  check('reading progress runs in the book direction (LTR)', await page.locator('.reader-bottom[dir="ltr"]').count() === 1);
+  check('reader edge tap zones exist for page turning', await page.locator('#edge-prev').count() === 1 && await page.locator('#edge-next').count() === 1);
   await page.screenshot({ path: `${OUT}02-reader.png` });
 
   // select the word "visitor" → floating copy/translate toolbar, NOT an auto-opened sheet
@@ -162,6 +164,16 @@ try {
   }
   check('single tap opens that word individually', tapOpened);
   if (tapOpened) { await page.click('.sheet-close').catch(() => {}); await page.waitForTimeout(300); }
+
+  // edge tap zones actually turn pages (after the word-tap checks so the sample words stay on screen)
+  await page.locator('#reader-slider').fill('80');
+  await page.locator('#reader-slider').dispatchEvent('input');
+  await page.waitForTimeout(1300);
+  const edgeBefore = (await page.locator('#reader-percent').textContent()).trim();
+  await page.click('#edge-prev');
+  await page.waitForTimeout(1300);
+  const edgeAfter = (await page.locator('#reader-percent').textContent()).trim();
+  check('tap zone on the page edge turns pages', edgeBefore !== edgeAfter);
 
   // standalone dictionary: broad sourced idiom coverage, literal meaning, then an ordinary phrase
   await gotoHash('#/dictionary', '#dict-input');

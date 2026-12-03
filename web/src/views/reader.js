@@ -67,6 +67,7 @@ export async function renderReader(container, bookId) {
   let currentProgress = book.progress || 0;
   let activeSheet = null;
   let pendingSelection = null;
+  let lastSwipeAt = 0;
 
   container.innerHTML = `
     <div class="reader-screen">
@@ -79,13 +80,15 @@ export async function renderReader(container, bookId) {
         </div>
       </header>
       <div class="reader-stage" id="epub-stage"></div>
-      <footer class="reader-bottom">
-        <button class="icon-btn" id="reader-prev" aria-label="صفحه قبل">${icon('chevronRight', 22)}</button>
-        <input type="range" id="reader-slider" min="0" max="100" step="0.1" value="${Math.round(currentProgress * 100)}" />
-        <span id="reader-percent" class="reader-percent">${faDigits(Math.round(currentProgress * 100))}٪</span>
-        <button class="icon-btn" id="reader-next" aria-label="صفحه بعد">${icon('chevronLeft', 22)}</button>
+      <footer class="reader-bottom" dir="ltr">
+        <button class="icon-btn" id="reader-prev" aria-label="صفحه قبل" title="صفحه قبل">${icon('chevronLeft', 22)}</button>
+        <input type="range" id="reader-slider" min="0" max="100" step="0.1" value="${Math.round(currentProgress * 100)}" aria-label="پیشرفت مطالعه" />
+        <span id="reader-percent" class="reader-percent" dir="rtl">${faDigits(Math.round(currentProgress * 100))}٪</span>
+        <button class="icon-btn" id="reader-next" aria-label="صفحه بعد" title="صفحه بعد">${icon('chevronRight', 22)}</button>
       </footer>
-      <div class="reader-hint" id="reader-hint">${icon('sparkles', 16)} واژه را لمس کنید یا عبارت را انتخاب کنید</div>
+      <button class="reader-edge reader-edge-prev" id="edge-prev" aria-label="صفحه قبل" title="صفحه قبل"></button>
+      <button class="reader-edge reader-edge-next" id="edge-next" aria-label="صفحه بعد" title="صفحه بعد"></button>
+      <div class="reader-hint" id="reader-hint">${icon('sparkles', 16)} برای ورق زدن، لبه‌های صفحه را لمس کنید یا انگشت را بکشید؛ برای معنی، روی واژه بزنید</div>
       <div class="sel-toolbar" id="sel-toolbar" hidden dir="rtl">
         <button class="sel-btn sel-btn-primary" id="sel-translate">${icon('dictionary', 16)} معنی</button>
         <span class="sel-sep"></span>
@@ -102,6 +105,7 @@ export async function renderReader(container, bookId) {
   const hint = container.querySelector('#reader-hint');
   const toolbar = container.querySelector('#sel-toolbar');
   setTimeout(() => hint.classList.add('hide'), 6000);
+  updateSliderFill();
 
   function hideToolbar() {
     toolbar.hidden = true;
@@ -210,6 +214,33 @@ export async function renderReader(container, bookId) {
     saveTimer = setTimeout(() => {
       updateBook(bookId, { lastCfi: currentCfi, progress: currentProgress, lastReadAt: Date.now() });
     }, 600);
+  }
+
+  // ورق زدن با کشیدن انگشت روی متن کتاب (جهت کتاب LTR: کشیدن به چپ = صفحه بعد)
+  function attachSwipe(contents) {
+    const doc = contents?.document;
+    if (!doc || doc.__llSwipe) return;
+    doc.__llSwipe = true;
+    let startX = 0, startY = 0, startT = 0;
+    doc.addEventListener('touchstart', (e) => {
+      const t = e.touches[0];
+      if (!t) return;
+      startX = t.clientX; startY = t.clientY; startT = Date.now();
+    }, { passive: true });
+    doc.addEventListener('touchend', (e) => {
+      const t = e.changedTouches[0];
+      if (!t) return;
+      const dx = t.clientX - startX, dy = t.clientY - startY;
+      if (Math.abs(dx) >= 56 && Math.abs(dx) > Math.abs(dy) * 1.6 && Date.now() - startT < 700) {
+        lastSwipeAt = Date.now();
+        if (dx < 0) rendition?.next();
+        else rendition?.prev();
+      }
+    }, { passive: true });
+  }
+
+  function updateSliderFill() {
+    slider.style.setProperty('--pct', String(Number(slider.value) || 0));
   }
 
   // ذخیرهٔ واژهٔ انتخاب‌شده با پیام کوتاه و امکان «برگرداندن».
@@ -474,6 +505,7 @@ export async function renderReader(container, bookId) {
     });
 
     rendition.on('click', (event, contents) => {
+      if (Date.now() - lastSwipeAt < 450) return; // پس از کشیدن انگشت، کلیک ناخواسته باز نشود
       if (event?.target?.closest?.('a')) return;
       const sel = contents?.window?.getSelection?.();
       if (sel && !sel.isCollapsed && sel.toString().trim()) return;
@@ -496,6 +528,7 @@ export async function renderReader(container, bookId) {
         currentProgress = pct;
         slider.value = String(Math.round(pct * 1000) / 10);
         percentLabel.textContent = `${faDigits(Math.round(pct * 100))}٪`;
+        updateSliderFill();
       }
       const href = location?.start?.href;
       const chapter = epub.navigation?.toc?.find((t) => t.href && href && t.href.split('#')[0] === href.split('#')[0]);
@@ -504,7 +537,10 @@ export async function renderReader(container, bookId) {
       scheduleSave();
       applyWordColors();
     });
-    rendition.on('rendered', () => applyWordColors());
+    rendition.on('rendered', () => {
+      applyWordColors();
+      for (const c of rendition.getContents()) attachSwipe(c);
+    });
 
     await rendition.display(book.lastCfi || undefined);
     applyWordColors();
@@ -528,11 +564,14 @@ export async function renderReader(container, bookId) {
   container.querySelector('#reader-back').addEventListener('click', () => navigate('#/library'));
   container.querySelector('#reader-prev').addEventListener('click', () => rendition?.prev());
   container.querySelector('#reader-next').addEventListener('click', () => rendition?.next());
+  container.querySelector('#edge-prev').addEventListener('click', () => rendition?.prev());
+  container.querySelector('#edge-next').addEventListener('click', () => rendition?.next());
   container.querySelector('#reader-toc').addEventListener('click', openToc);
   container.querySelector('#reader-settings').addEventListener('click', openReaderSettings);
   slider.addEventListener('input', () => {
     const pct = Number(slider.value) / 100;
     percentLabel.textContent = `${faDigits(Math.round(pct * 100))}٪`;
+    updateSliderFill();
     if (epub?.locations?.length()) {
       const cfi = epub.locations.cfiFromPercentage(pct);
       if (cfi) rendition.display(cfi);
