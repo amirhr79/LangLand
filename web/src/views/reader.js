@@ -5,7 +5,7 @@ import { dictionaryLookup } from '../lib/dictionary.js';
 import { extractSentence, normalizeTerm, faDigits } from '../lib/text.js';
 import { speak } from '../lib/tts.js';
 import { icon } from '../components/icons.js';
-import { openSheet, toast, escapeHtml, confirmDialog } from '../components/ui.js';
+import { openSheet, toast, escapeHtml, confirmDialog, isDialogOpen, isEditableTarget } from '../components/ui.js';
 import { openWordDetail } from '../components/wordDetail.js';
 import { sensesHtml, entryHeadHtml, idiomDetailsHtml, bindSenseExpanders, meaningHtml } from '../components/senses.js';
 
@@ -67,6 +67,23 @@ export async function renderReader(container, bookId) {
   let currentProgress = book.progress || 0;
   let activeSheet = null;
   let pendingSelection = null;
+  let disposed = false;
+  let searchGen = 0;
+
+  // شیت جاری را دنبال می‌کند و هنگام بسته شدن پاکش می‌کند
+  // (قبلاً activeSheet پس از بستن باقی می‌ماند و Escape دیگر به کتابخانه برنمی‌گشت)
+  function openTrackedSheet(opts) {
+    activeSheet?.close();
+    const sheet = openSheet({
+      ...opts,
+      onClose: () => {
+        opts.onClose?.();
+        if (activeSheet === sheet) activeSheet = null;
+      },
+    });
+    activeSheet = sheet;
+    return sheet;
+  }
 
   container.innerHTML = `
     <div class="reader-screen">
@@ -197,12 +214,24 @@ export async function renderReader(container, bookId) {
     }
   }
 
+  function saveNow() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (!currentCfi) return Promise.resolve();
+    return updateBook(bookId, { lastCfi: currentCfi, progress: currentProgress, lastReadAt: Date.now() })
+      .catch((err) => console.error('ذخیرهٔ پیشرفت ناموفق بود', err));
+  }
+
   function scheduleSave() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      updateBook(bookId, { lastCfi: currentCfi, progress: currentProgress, lastReadAt: Date.now() });
-    }, 600);
+    saveTimer = setTimeout(saveNow, 600);
   }
+
+  // وقتی برنامه به پس‌زمینه می‌رود یا بسته می‌شود، پیشرفت فوراً ذخیره شود
+  // (در موبایل ممکن است پاک‌سازی مسیر هرگز اجرا نشود)
+  const onVisibility = () => { if (document.visibilityState === 'hidden') saveNow(); };
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('pagehide', saveNow);
 
   function openSelectionSheet({ text, cfi, sentence }) {
     hideToolbar();
@@ -211,8 +240,7 @@ export async function renderReader(container, bookId) {
     const body = document.createElement('div');
     body.className = 'dict-sheet';
     body.innerHTML = `<div class="loading">${icon('search', 18)} در حال جستجو…</div>`;
-    const sheet = openSheet({ title: 'ترجمه', body, className: 'dict-sheet-panel' });
-    activeSheet = sheet;
+    const sheet = openTrackedSheet({ title: 'ترجمه', body, className: 'dict-sheet-panel' });
 
     dictionaryLookup(text).then(async (lookup) => {
       const key = normalizeTerm(text);
@@ -272,8 +300,7 @@ export async function renderReader(container, bookId) {
         <button class="btn btn-ghost" id="saved-edit">${icon('edit', 18)} ویرایش</button>
         <button class="btn btn-danger" id="saved-delete">${icon('trash', 18)} حذف</button>
       </div>`;
-    const sheet = openSheet({ title: 'واژهٔ ذخیره‌شده', body });
-    activeSheet = sheet;
+    const sheet = openTrackedSheet({ title: 'واژهٔ ذخیره‌شده', body });
     body.querySelector('#saved-speak').addEventListener('click', () => speak(word.term));
     body.querySelector('#saved-edit').addEventListener('click', () => {
       sheet.close();
@@ -300,8 +327,7 @@ export async function renderReader(container, bookId) {
       <button class="toc-item" data-href="${escapeHtml(item.href)}" style="padding-inline-start:${12 + depth * 16}px">${escapeHtml(item.label?.trim() || item.href)}</button>
       ${item.subitems?.length ? renderItems(item.subitems, depth + 1) : ''}`).join('');
     body.innerHTML = toc.length ? renderItems(toc) : '<p class="muted">فهرستی یافت نشد.</p>';
-    const sheet = openSheet({ title: 'فهرست فصل‌ها', body });
-    activeSheet = sheet;
+    const sheet = openTrackedSheet({ title: 'فهرست فصل‌ها', body });
     body.querySelectorAll('[data-href]').forEach((btn) => btn.addEventListener('click', () => {
       rendition.display(btn.dataset.href);
       sheet.close();
@@ -315,31 +341,55 @@ export async function renderReader(container, bookId) {
     body.innerHTML = `
       <div class="search-box">${icon('search', 18)}<input id="book-search-input" type="search" placeholder="جستجو در کتاب…" dir="ltr" /></div>
       <div id="book-search-results"></div>`;
-    const sheet = openSheet({ title: 'جستجو در کتاب', body });
-    activeSheet = sheet;
+    let sheetCleanup = () => {};
+    const sheet = openTrackedSheet({ title: 'جستجو در کتاب', body, onClose: () => sheetCleanup() });
     const input = body.querySelector('#book-search-input');
     const results = body.querySelector('#book-search-results');
     let timer = null;
+    let searchRun = Promise.resolve();
+    const MAX_RESULTS = 60;
+
+    async function runSearch(gen, q) {
+      const stale = () => gen !== searchGen || disposed;
+      if (stale()) return;
+      results.innerHTML = '<div class="loading">در حال جستجو…</div>';
+      const found = [];
+      let failed = false;
+      for (const item of epub.spine.spineItems) {
+        if (stale() || found.length >= MAX_RESULTS) break;
+        try {
+          await item.load(epub.load.bind(epub));
+          if (stale()) break;
+          for (const m of item.find(q)) {
+            found.push({ cfi: m.cfi, excerpt: m.excerpt });
+            if (found.length >= MAX_RESULTS) break;
+          }
+        } catch (err) {
+          console.error(err);
+          failed = true;
+        } finally {
+          try { item.unload(); } catch { /* ignore */ }
+        }
+      }
+      if (stale()) return; // نتیجهٔ جستجوی قدیمی روی جستجوی جدید ننشیند
+      results.innerHTML = found.length
+        ? found.map((r) => `<button class="search-result" data-cfi="${escapeHtml(r.cfi)}"><span dir="ltr">${escapeHtml(r.excerpt)}</span></button>`).join('')
+        : `<p class="muted">${failed ? 'جستجو در بخشی از کتاب ممکن نشد.' : 'نتیجه‌ای یافت نشد.'}</p>`;
+      results.querySelectorAll('[data-cfi]').forEach((btn) => btn.addEventListener('click', () => { rendition.display(btn.dataset.cfi); sheet.close(); }));
+    }
+
     input.addEventListener('input', () => {
       clearTimeout(timer);
-      timer = setTimeout(async () => {
+      searchGen++;
+      timer = setTimeout(() => {
         const q = input.value.trim();
+        const gen = ++searchGen;
         if (q.length < 2) { results.innerHTML = ''; return; }
-        results.innerHTML = '<div class="loading">در حال جستجو…</div>';
-        const found = [];
-        try {
-          for (const item of epub.spine.spineItems) {
-            await item.load(epub.load.bind(epub));
-            const matches = item.find(q);
-            for (const m of matches) found.push({ cfi: m.cfi, excerpt: m.excerpt });
-            item.unload();
-            if (found.length >= 60) break;
-          }
-        } catch { /* ignore */ }
-        results.innerHTML = found.length ? found.map((r) => `<button class="search-result" data-cfi="${escapeHtml(r.cfi)}"><span dir="ltr">${escapeHtml(r.excerpt)}</span></button>`).join('') : '<p class="muted">نتیجه‌ای یافت نشد.</p>';
-        results.querySelectorAll('[data-cfi]').forEach((btn) => btn.addEventListener('click', () => { rendition.display(btn.dataset.cfi); sheet.close(); }));
+        // جستجوها پشت سر هم اجرا می‌شوند تا بخش‌های مشترک کتاب هم‌زمان بارگذاری/تخلیه نشوند
+        searchRun = searchRun.then(() => runSearch(gen, q)).catch((err) => console.error(err));
       }, 400);
     });
+    sheetCleanup = () => { clearTimeout(timer); searchGen++; };
     setTimeout(() => input.focus(), 50);
   }
 
@@ -357,16 +407,23 @@ export async function renderReader(container, bookId) {
         <button class="chip ${store.settings.readerFlow === 'paginated' ? 'chip-active' : ''}" data-flow="paginated">صفحه‌ای</button>
         <button class="chip ${store.settings.readerFlow === 'scrolled' ? 'chip-active' : ''}" data-flow="scrolled">پیوسته</button>
       </div>`;
-    const sheet = openSheet({ title: 'تنظیمات کتاب‌خوان', body });
-    activeSheet = sheet;
+    const sheet = openTrackedSheet({ title: 'تنظیمات کتاب‌خوان', body });
     body.querySelector('#rs-font').addEventListener('input', (e) => {
       body.querySelector('#rs-font-val').textContent = faDigits(e.target.value);
       rendition.themes.fontSize(`${e.target.value}px`);
     });
     body.querySelector('#rs-font').addEventListener('change', (e) => updateSetting('readerFontSize', Number(e.target.value)));
-    body.querySelectorAll('[data-theme]').forEach((btn) => btn.addEventListener('click', () => {
-      updateSetting('readerTheme', btn.dataset.theme);
+    body.querySelectorAll('[data-theme]').forEach((btn) => btn.addEventListener('click', async () => {
       body.querySelectorAll('[data-theme]').forEach((b) => b.classList.toggle('active', b === btn));
+      // ابتدا تنظیم ذخیره و در store اعمال شود، سپس تم و رنگ واژه‌ها از روی مقدار جدید رسم شوند
+      // (قبلاً applyTheme مقدار قبلی را می‌خواند)
+      try {
+        await updateSetting('readerTheme', btn.dataset.theme);
+      } catch (err) {
+        console.error(err);
+        store.settings.readerTheme = btn.dataset.theme;
+      }
+      if (disposed) return;
       applyTheme();
       applyWordColors();
     }));
@@ -459,7 +516,8 @@ export async function renderReader(container, bookId) {
 
     if (!book.locations) {
       epub.locations.generate(1024).then(() => {
-        updateBook(bookId, { locations: epub.locations.save() });
+        if (disposed) return;
+        updateBook(bookId, { locations: epub.locations.save() }).catch((err) => console.error(err));
         rendition.reportLocation();
       }).catch(() => {});
     }
@@ -489,7 +547,7 @@ export async function renderReader(container, bookId) {
   });
 
   function onKey(e) {
-    if (e.target.closest('input, textarea, select')) return;
+    if (isEditableTarget(e.target) || isDialogOpen()) return;
     if (e.key === 'ArrowRight') rendition?.next();
     else if (e.key === 'ArrowLeft') rendition?.prev();
     else if (e.key === 'Escape') {
@@ -500,12 +558,15 @@ export async function renderReader(container, bookId) {
   document.addEventListener('keydown', onKey);
 
   return () => {
-    clearTimeout(saveTimer);
+    disposed = true;
+    searchGen++;
+    saveNow();
     document.removeEventListener('keydown', onKey);
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('pagehide', saveNow);
     resizeObserver?.disconnect();
     activeSheet?.close();
     try { rendition?.destroy(); } catch { /* ignore */ }
     try { epub?.destroy(); } catch { /* ignore */ }
-    if (currentCfi) updateBook(bookId, { lastCfi: currentCfi, progress: currentProgress, lastReadAt: Date.now() });
   };
 }
