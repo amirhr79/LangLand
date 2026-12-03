@@ -1,4 +1,4 @@
-import ePub from 'epubjs';
+import ePub, { EpubCFI } from 'epubjs';
 import { getBook, getBookFile, wordsForBook, addWord, findWord, deleteWord, updateBook } from '../lib/db.js';
 import { store, updateSetting, navigate } from '../lib/store.js';
 import { dictionaryLookup } from '../lib/dictionary.js';
@@ -6,9 +6,10 @@ import { translateText } from '../lib/translate.js';
 import { extractSentence, normalizeTerm, faDigits } from '../lib/text.js';
 import { speak } from '../lib/tts.js';
 import { icon } from '../components/icons.js';
-import { openSheet, toast, escapeHtml, confirmDialog } from '../components/ui.js';
+import { openSheet, toast, escapeHtml, confirmDialog, isDialogOpen, isEditableTarget } from '../components/ui.js';
 import { openWordDetail } from '../components/wordDetail.js';
 import { sensesHtml, entryHeadHtml, idiomDetailsHtml, bindSenseExpanders, meaningHtml } from '../components/senses.js';
+import { WORD_CLASS, unwrapWords, wrapRanges, logicalText, toTextBoundaries } from '../lib/wordWrap.js';
 
 const THEMES = {
   light: { bg: '#FFFFFF', fg: '#1A1A1A' },
@@ -37,21 +38,31 @@ function wordAtPoint(contents, x, y) {
   if (!caret) return null;
   const node = caret.startContainer;
   if (!node || node.nodeType !== 3) return null;
-  const text = node.textContent;
+  // متن منطقی: اگر بخشی از واژه در span رنگی (روش جایگزین) باشد، کل واژه دیده شود
+  const run = logicalText(node, caret.startOffset);
+  const text = run.text;
   const isWordChar = (c) => /[A-Za-z0-9'’-]/.test(c);
-  let start = caret.startOffset, end = start;
+  let start = run.offset, end = start;
   while (start > 0 && isWordChar(text[start - 1])) start--;
   while (end < text.length && isWordChar(text[end])) end++;
   if (end <= start) return null;
   const word = text.slice(start, end).replace(/^['’-]+|['’-]+$/g, '');
   if (!word || !/[A-Za-z]/.test(word)) return null;
+  const s = run.locate(start), e = run.locate(end);
   const range = doc.createRange();
-  range.setStart(node, start);
-  range.setEnd(node, end);
-  let cfi = '';
-  try { cfi = contents.cfiFromRange(range); } catch { /* ignore */ }
-  return { text: word, cfi };
+  range.setStart(s.node, s.offset);
+  range.setEnd(e.node, e.offset);
+  return { text: word, cfi: canonicalCfi(contents, range) };
 }
+
+// CFI همیشه نسبت به DOM اصلیِ کتاب (بدون spanهای رنگی) ساخته می‌شود تا پس از
+// بازکردن دوباره یا در مرورگری با CSS Highlight API هم به همان متن برسد.
+function canonicalCfi(contents, range) {
+  try { return contents.cfiFromRange(toTextBoundaries(range), WORD_CLASS); } catch { /* fall through */ }
+  try { return contents.cfiFromRange(range); } catch { return ''; }
+}
+
+const supportsHighlights = (win) => !!(win?.CSS?.highlights && win.Highlight);
 
 export async function renderReader(container, bookId) {
   const book = await getBook(bookId);
@@ -70,6 +81,23 @@ export async function renderReader(container, bookId) {
   let pendingSelection = null;
   let lastSwipeAt = 0;
   let popup = null;
+  let disposed = false;
+  let searchGen = 0;
+
+  // شیت جاری را دنبال می‌کند و هنگام بسته شدن پاکش می‌کند
+  // (قبلاً activeSheet پس از بستن باقی می‌ماند و Escape دیگر به کتابخانه برنمی‌گشت)
+  function openTrackedSheet(opts) {
+    activeSheet?.close();
+    const sheet = openSheet({
+      ...opts,
+      onClose: () => {
+        opts.onClose?.();
+        if (activeSheet === sheet) activeSheet = null;
+      },
+    });
+    activeSheet = sheet;
+    return sheet;
+  }
 
   container.innerHTML = `
     <div class="reader-screen">
@@ -121,9 +149,15 @@ export async function renderReader(container, bookId) {
     }
   }
 
-  function selectionViewportRect(contents, cfiRange) {
+  function rangeOf(contents, rangeOrCfi) {
+    if (rangeOrCfi && typeof rangeOrCfi !== 'string') return rangeOrCfi;
     let range = null;
-    try { range = contents.range(cfiRange); } catch { /* ignore */ }
+    try { range = contents.range(rangeOrCfi); } catch { /* ignore */ }
+    return range;
+  }
+
+  function selectionViewportRect(contents, rangeOrCfi) {
+    const range = rangeOf(contents, rangeOrCfi);
     if (!range) return null;
     const rect = range.getBoundingClientRect();
     const iframe = contents.document.defaultView?.frameElement;
@@ -177,54 +211,106 @@ export async function renderReader(container, bookId) {
     return store.settings.readerTheme === 'dark' ? '#A78BFA' : '#7C3AED';
   }
   function injectWordColorCss(contents) {
+    const c = wordColor();
     try {
-      contents.addStylesheetCss(`::highlight(ll-saved){color:${wordColor()};}span.ll-word{color:${wordColor()};}`, 'll-word-color');
+      contents.addStylesheetCss(`::highlight(ll-saved){color:${c};}span.${WORD_CLASS}{color:${c} !important;}`, 'll-word-color');
     } catch { /* ignore */ }
   }
-  function unwrapWords(doc) {
-    doc.querySelectorAll('span.ll-word').forEach((span) => {
-      const parent = span.parentNode;
-      while (span.firstChild) parent.insertBefore(span.firstChild, span);
-      parent.removeChild(span);
-      parent.normalize();
+
+  // فقط واژه‌هایی که CFI آن‌ها مال همین فصل است. قبلاً CFI فصل‌های دیگر هم روی
+  // سند جاری resolve می‌شد و ممکن بود متن بی‌ربطی رنگ شود.
+  function sectionWords(contents) {
+    return words.filter((w) => {
+      if (!w.cfi) return false;
+      try { return new EpubCFI(w.cfi).spinePos === contents.sectionIndex; } catch { return false; }
     });
   }
+  function resolveWordRange(contents, w) {
+    try {
+      const r = contents.range(w.cfi);
+      return r && !r.collapsed ? r : null;
+    } catch { return null; }
+  }
+
+  // امضای واژه‌های پیچیده‌شده در هر سند؛ تا وقتی تغییری نیست DOM دوباره دست نمی‌خورد
+  // (تغییر DOM در هر ورق‌زدن، انتخاب متن کاربر را هم پاک می‌کرد).
+  const wrappedSig = new WeakMap();
+
   function applyWordColors() {
     if (!rendition) return;
+    let changed = false;
     for (const contents of rendition.getContents()) {
       const win = contents.window, doc = contents.document;
       if (!win || !doc) continue;
       injectWordColorCss(contents);
-      if (win.CSS && win.CSS.highlights && win.Highlight) {
+      const list = sectionWords(contents);
+      if (supportsHighlights(win)) {
         const hl = new win.Highlight();
-        for (const w of words) {
-          if (!w.cfi) continue;
-          try { const r = contents.range(w.cfi); if (r) hl.add(r); } catch { /* other section */ }
+        for (const w of list) {
+          const r = resolveWordRange(contents, w);
+          if (r) hl.add(r);
         }
         win.CSS.highlights.set('ll-saved', hl);
-      } else {
-        // fallback برای مرورگرهای قدیمی: پیچیدن واژه در span رنگی
-        unwrapWords(doc);
-        for (const w of words) {
-          if (!w.cfi) continue;
-          try {
-            const r = contents.range(w.cfi);
-            if (!r) continue;
-            const span = doc.createElement('span');
-            span.className = 'll-word';
-            span.dataset.wordId = String(w.id);
-            r.surroundContents(span);
-          } catch { /* ignore */ }
-        }
+        continue;
       }
+      // روش جایگزین برای مرورگرهای بدون CSS Custom Highlight API: پیچیدن متن در span رنگی
+      const sig = list.map((w) => `${w.id}@${w.cfi}`).join('|');
+      if (wrappedSig.get(doc) === sig) continue;
+      const hadSpans = unwrapWords(doc);
+      // همهٔ بازه‌ها روی DOM دست‌نخورده محاسبه و سپس یکجا پیچیده می‌شوند
+      const items = [];
+      for (const w of list) {
+        const r = resolveWordRange(contents, w);
+        if (r) items.push({ range: r, id: w.id });
+      }
+      const count = wrapRanges(doc, items);
+      wrappedSig.set(doc, sig);
+      if (hadSpans || count) changed = true;
     }
+    // ساختار DOM عوض شده؛ موقعیت داخلی epub.js با DOM جدید دوباره محاسبه شود
+    if (changed) { try { rendition.reportLocation(); } catch { /* ignore */ } }
+  }
+
+  // پیش از پرش به CFI، DOM به حالت اصلی برمی‌گردد تا CFIهای ذخیره‌شده دقیق resolve شوند؛
+  // پس از جابه‌جایی، واژه‌ها دوباره رنگ می‌شوند.
+  function unwrapAllWords() {
+    if (!rendition) return;
+    for (const contents of rendition.getContents()) {
+      const doc = contents.document;
+      if (!doc) continue;
+      unwrapWords(doc);
+      wrappedSig.delete(doc);
+    }
+  }
+  function displayAt(target) {
+    if (!rendition) return Promise.resolve();
+    unwrapAllWords();
+    return rendition.display(target).then(() => { if (!disposed) applyWordColors(); });
+  }
+
+  // CFI موقعیت را epub.js روی DOM فعلی (شاید با span) می‌سازد؛ نسخهٔ ذخیره‌شده باید مستقل از span باشد
+  function canonicalLocationCfi(cfi) {
+    if (!cfi || !rendition) return cfi;
+    const contentsList = rendition.getContents();
+    if (!contentsList.some((c) => c.document?.querySelector(`span.${WORD_CLASS}`))) return cfi;
+    try {
+      const range = rendition.getRange(cfi);
+      const owner = range && contentsList.find((c) => c.document === range.startContainer.ownerDocument);
+      return (owner && canonicalCfi(owner, range)) || cfi;
+    } catch { return cfi; }
+  }
+
+  function saveNow() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (!currentCfi) return Promise.resolve();
+    return updateBook(bookId, { lastCfi: currentCfi, progress: currentProgress, lastReadAt: Date.now() })
+      .catch((err) => console.error('ذخیرهٔ پیشرفت ناموفق بود', err));
   }
 
   function scheduleSave() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      updateBook(bookId, { lastCfi: currentCfi, progress: currentProgress, lastReadAt: Date.now() });
-    }, 600);
+    saveTimer = setTimeout(saveNow, 600);
   }
 
   // ورق زدن با کشیدن انگشت روی متن کتاب (جهت کتاب LTR: کشیدن به چپ = صفحه بعد)
@@ -285,6 +371,12 @@ export async function renderReader(container, bookId) {
     return word;
   }
 
+  // وقتی برنامه به پس‌زمینه می‌رود یا بسته می‌شود، پیشرفت فوراً ذخیره شود
+  // (در موبایل ممکن است پاک‌سازی مسیر هرگز اجرا نشود)
+  const onVisibility = () => { if (document.visibilityState === 'hidden') saveNow(); };
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('pagehide', saveNow);
+
   function openSelectionSheet({ text, cfi, sentence }) {
     hideToolbar();
     activeSheet?.close();
@@ -292,8 +384,7 @@ export async function renderReader(container, bookId) {
     const body = document.createElement('div');
     body.className = 'dict-sheet';
     body.innerHTML = `<div class="loading">${icon('search', 18)} در حال جستجو…</div>`;
-    const sheet = openSheet({ title: 'معنی', body, className: 'dict-sheet-panel', onClose: () => clearSelections() });
-    activeSheet = sheet;
+    const sheet = openTrackedSheet({ title: 'معنی', body, className: 'dict-sheet-panel', onClose: () => clearSelections() });
 
     dictionaryLookup(text).then(async (lookup) => {
       const key = normalizeTerm(text);
@@ -433,8 +524,7 @@ export async function renderReader(container, bookId) {
         <button class="btn btn-ghost" id="saved-edit">${icon('edit', 18)} ویرایش</button>
         <button class="btn btn-danger" id="saved-delete">${icon('trash', 18)} حذف</button>
       </div>`;
-    const sheet = openSheet({ title: 'واژهٔ ذخیره‌شده', body });
-    activeSheet = sheet;
+    const sheet = openTrackedSheet({ title: 'واژهٔ ذخیره‌شده', body });
     body.querySelector('#saved-speak').addEventListener('click', () => speak(word.term));
     body.querySelector('#saved-edit').addEventListener('click', () => {
       sheet.close();
@@ -462,11 +552,10 @@ export async function renderReader(container, bookId) {
       ${item.subitems?.length ? renderItems(item.subitems, depth + 1) : ''}`).join('');
     body.innerHTML = `<button class="btn btn-ghost btn-small toc-search-btn" id="reader-search">${icon('search', 16)} جستجو در کتاب</button>` +
       (toc.length ? renderItems(toc) : '<p class="muted">فهرستی یافت نشد.</p>');
-    const sheet = openSheet({ title: 'فهرست فصل‌ها', body });
-    activeSheet = sheet;
+    const sheet = openTrackedSheet({ title: 'فهرست فصل‌ها', body });
     body.querySelector('#reader-search').addEventListener('click', () => { sheet.close(); openSearch(); });
     body.querySelectorAll('[data-href]').forEach((btn) => btn.addEventListener('click', () => {
-      rendition.display(btn.dataset.href);
+      displayAt(btn.dataset.href);
       sheet.close();
     }));
   }
@@ -478,31 +567,55 @@ export async function renderReader(container, bookId) {
     body.innerHTML = `
       <div class="search-box">${icon('search', 18)}<input id="book-search-input" type="search" placeholder="جستجو در کتاب…" dir="ltr" /></div>
       <div id="book-search-results"></div>`;
-    const sheet = openSheet({ title: 'جستجو در کتاب', body });
-    activeSheet = sheet;
+    let sheetCleanup = () => {};
+    const sheet = openTrackedSheet({ title: 'جستجو در کتاب', body, onClose: () => sheetCleanup() });
     const input = body.querySelector('#book-search-input');
     const results = body.querySelector('#book-search-results');
     let timer = null;
+    let searchRun = Promise.resolve();
+    const MAX_RESULTS = 60;
+
+    async function runSearch(gen, q) {
+      const stale = () => gen !== searchGen || disposed;
+      if (stale()) return;
+      results.innerHTML = '<div class="loading">در حال جستجو…</div>';
+      const found = [];
+      let failed = false;
+      for (const item of epub.spine.spineItems) {
+        if (stale() || found.length >= MAX_RESULTS) break;
+        try {
+          await item.load(epub.load.bind(epub));
+          if (stale()) break;
+          for (const m of item.find(q)) {
+            found.push({ cfi: m.cfi, excerpt: m.excerpt });
+            if (found.length >= MAX_RESULTS) break;
+          }
+        } catch (err) {
+          console.error(err);
+          failed = true;
+        } finally {
+          try { item.unload(); } catch { /* ignore */ }
+        }
+      }
+      if (stale()) return; // نتیجهٔ جستجوی قدیمی روی جستجوی جدید ننشیند
+      results.innerHTML = found.length
+        ? found.map((r) => `<button class="search-result" data-cfi="${escapeHtml(r.cfi)}"><span dir="ltr">${escapeHtml(r.excerpt)}</span></button>`).join('')
+        : `<p class="muted">${failed ? 'جستجو در بخشی از کتاب ممکن نشد.' : 'نتیجه‌ای یافت نشد.'}</p>`;
+      results.querySelectorAll('[data-cfi]').forEach((btn) => btn.addEventListener('click', () => { displayAt(btn.dataset.cfi); sheet.close(); }));
+    }
+
     input.addEventListener('input', () => {
       clearTimeout(timer);
-      timer = setTimeout(async () => {
+      searchGen++;
+      timer = setTimeout(() => {
         const q = input.value.trim();
+        const gen = ++searchGen;
         if (q.length < 2) { results.innerHTML = ''; return; }
-        results.innerHTML = '<div class="loading">در حال جستجو…</div>';
-        const found = [];
-        try {
-          for (const item of epub.spine.spineItems) {
-            await item.load(epub.load.bind(epub));
-            const matches = item.find(q);
-            for (const m of matches) found.push({ cfi: m.cfi, excerpt: m.excerpt });
-            item.unload();
-            if (found.length >= 60) break;
-          }
-        } catch { /* ignore */ }
-        results.innerHTML = found.length ? found.map((r) => `<button class="search-result" data-cfi="${escapeHtml(r.cfi)}"><span dir="ltr">${escapeHtml(r.excerpt)}</span></button>`).join('') : '<p class="muted">نتیجه‌ای یافت نشد.</p>';
-        results.querySelectorAll('[data-cfi]').forEach((btn) => btn.addEventListener('click', () => { rendition.display(btn.dataset.cfi); sheet.close(); }));
+        // جستجوها پشت سر هم اجرا می‌شوند تا بخش‌های مشترک کتاب هم‌زمان بارگذاری/تخلیه نشوند
+        searchRun = searchRun.then(() => runSearch(gen, q)).catch((err) => console.error(err));
       }, 400);
     });
+    sheetCleanup = () => { clearTimeout(timer); searchGen++; };
     setTimeout(() => input.focus(), 50);
   }
 
@@ -522,8 +635,7 @@ export async function renderReader(container, bookId) {
         <button class="chip ${store.settings.readerFlow === 'paginated' ? 'chip-active' : ''}" data-flow="paginated">صفحه‌ای</button>
         <button class="chip ${store.settings.readerFlow === 'scrolled' ? 'chip-active' : ''}" data-flow="scrolled">پیوسته</button>
       </div>`;
-    const sheet = openSheet({ title: 'تنظیمات کتاب‌خوان', body });
-    activeSheet = sheet;
+    const sheet = openTrackedSheet({ title: 'تنظیمات کتاب‌خوان', body });
     body.querySelector('#rs-font').addEventListener('input', (e) => {
       body.querySelector('#rs-font-val').textContent = faDigits(e.target.value);
       rendition.themes.fontSize(`${e.target.value}px`);
@@ -535,9 +647,17 @@ export async function renderReader(container, bookId) {
       applyTheme();
     });
     body.querySelector('#rs-line').addEventListener('change', (e) => updateSetting('readerLineHeight', Number(e.target.value)));
-    body.querySelectorAll('[data-theme]').forEach((btn) => btn.addEventListener('click', () => {
-      updateSetting('readerTheme', btn.dataset.theme);
+    body.querySelectorAll('[data-theme]').forEach((btn) => btn.addEventListener('click', async () => {
       body.querySelectorAll('[data-theme]').forEach((b) => b.classList.toggle('active', b === btn));
+      // ابتدا تنظیم ذخیره و در store اعمال شود، سپس تم و رنگ واژه‌ها از روی مقدار جدید رسم شوند
+      // (قبلاً applyTheme مقدار قبلی را می‌خواند)
+      try {
+        await updateSetting('readerTheme', btn.dataset.theme);
+      } catch (err) {
+        console.error(err);
+        store.settings.readerTheme = btn.dataset.theme;
+      }
+      if (disposed) return;
       applyTheme();
       applyWordColors();
     }));
@@ -631,11 +751,13 @@ export async function renderReader(container, bookId) {
       const text = selection?.toString().trim();
       if (!text) { hideToolbar(); return; }
       const sentence = extractSentence(pageTextOf(contents), text);
-      const rect = selectionViewportRect(contents, cfiRange);
-      pendingSelection = { text, cfi: cfiRange, sentence, rect };
+      const range = selection.rangeCount ? selection.getRangeAt(0) : null;
+      const cfi = range ? (canonicalCfi(contents, range) || cfiRange) : cfiRange;
+      const rect = selectionViewportRect(contents, range || cfiRange);
+      pendingSelection = { text, cfi, sentence, rect };
       hint.classList.add('hide');
       closeTranslatePopup();
-      showToolbar(contents, cfiRange);
+      showToolbar(contents, range || cfiRange);
     });
 
     rendition.on('click', (event, contents) => {
@@ -654,7 +776,7 @@ export async function renderReader(container, bookId) {
     rendition.on('relocated', (location) => {
       hideToolbar();
       closeTranslatePopup();
-      currentCfi = location?.start?.cfi || currentCfi;
+      currentCfi = canonicalLocationCfi(location?.start?.cfi) || currentCfi;
       const pct = location?.start?.percentage ?? currentProgress;
       if (typeof pct === 'number' && !Number.isNaN(pct)) {
         currentProgress = pct;
@@ -669,8 +791,10 @@ export async function renderReader(container, bookId) {
       scheduleSave();
       applyWordColors();
     });
+    // در روش جایگزین (span) نباید پیش از آن‌که epub.js به CFI مقصد برسد DOM تغییر کند؛
+    // آن‌جا رنگ‌کردن پس از relocated / display انجام می‌شود.
     rendition.on('rendered', () => {
-      applyWordColors();
+      if (rendition.getContents().every((c) => supportsHighlights(c.window))) applyWordColors();
       for (const c of rendition.getContents()) attachSwipe(c);
     });
 
@@ -679,7 +803,8 @@ export async function renderReader(container, bookId) {
 
     if (!book.locations) {
       epub.locations.generate(1024).then(() => {
-        updateBook(bookId, { locations: epub.locations.save() });
+        if (disposed) return;
+        updateBook(bookId, { locations: epub.locations.save() }).catch((err) => console.error(err));
         rendition.reportLocation();
       }).catch(() => {});
     }
@@ -716,12 +841,12 @@ export async function renderReader(container, bookId) {
     updateSliderFill();
     if (epub?.locations?.length()) {
       const cfi = epub.locations.cfiFromPercentage(pct);
-      if (cfi) rendition.display(cfi);
+      if (cfi) displayAt(cfi);
     }
   });
 
   function onKey(e) {
-    if (e.target.closest('input, textarea, select')) return;
+    if (isEditableTarget(e.target) || isDialogOpen()) return;
     if (e.key === 'ArrowRight') rendition?.next();
     else if (e.key === 'ArrowLeft') rendition?.prev();
     else if (e.key === 'Escape') {
@@ -733,13 +858,16 @@ export async function renderReader(container, bookId) {
   document.addEventListener('keydown', onKey);
 
   return () => {
-    clearTimeout(saveTimer);
+    disposed = true;
+    searchGen++;
+    saveNow();
     document.removeEventListener('keydown', onKey);
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('pagehide', saveNow);
     resizeObserver?.disconnect();
     activeSheet?.close();
     closeTranslatePopup();
     try { rendition?.destroy(); } catch { /* ignore */ }
     try { epub?.destroy(); } catch { /* ignore */ }
-    if (currentCfi) updateBook(bookId, { lastCfi: currentCfi, progress: currentProgress, lastReadAt: Date.now() });
   };
 }

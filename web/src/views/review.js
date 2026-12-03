@@ -1,11 +1,11 @@
-import { dueWords, updateWord, addReview, deleteWord, getWord, getBook } from '../lib/db.js';
+import { dueWords, recordReview, deleteWord, getWord, getBook } from '../lib/db.js';
 import { navigate } from '../lib/store.js';
 import { review, previewIntervals, Rating, State, RATING_META } from '../lib/fsrs.js';
 import { formatInterval, faDigits } from '../lib/text.js';
 import { meaningHtml } from '../components/senses.js';
 import { speak } from '../lib/tts.js';
 import { icon } from '../components/icons.js';
-import { toast, escapeHtml, emptyState, confirmDialog } from '../components/ui.js';
+import { toast, escapeHtml, emptyState, confirmDialog, isDialogOpen, isEditableTarget } from '../components/ui.js';
 import { openWordDetail } from '../components/wordDetail.js';
 
 const STATE_META = {
@@ -32,6 +32,14 @@ export async function renderReview(container) {
   let revealed = false;
   let finished = false;
   let waitTimer = null;
+  // حالت صفحه: 'card' | 'waiting' | 'summary' | 'empty' — میان‌برها فقط در حالت مناسب کار می‌کنند
+  let mode = 'empty';
+  // جلوگیری از ثبت دوبارهٔ نمره با کلیک/کلید سریع
+  let rating = false;
+  // شناسهٔ کارتی که کاربر خواسته زودتر از موعد مرور شود
+  let earlyId = null;
+  let disposed = false;
+  const bookCache = new Map();
 
   function clearWait() { if (waitTimer) { clearTimeout(waitTimer); waitTimer = null; } }
 
@@ -47,7 +55,8 @@ export async function renderReview(container) {
     if (finished || !queue.length) { drawSummary(); return; }
     const word = queue[0];
     const now = Date.now();
-    if (word.due > now) { drawWaiting(word); return; }
+    if (word.due > now && earlyId !== word.id) { drawWaiting(word); return; }
+    mode = 'card';
     seen.add(word.id);
     const previews = previewIntervals(word);
     const st = STATE_META[word.state] || STATE_META[State.New];
@@ -112,16 +121,33 @@ export async function renderReview(container) {
     card.addEventListener('click', () => { if (!revealed) { revealed = true; draw(); } });
     container.querySelectorAll('[data-rate]').forEach((btn) => btn.addEventListener('click', () => rate(Number(btn.dataset.rate))));
     container.querySelector('#review-edit')?.addEventListener('click', () => {
-      openWordDetail(word.id, { onChange: async () => { queue[0] = await getWord(word.id); draw(); } });
+      openWordDetail(word.id, {
+        onChange: async () => {
+          if (disposed) return;
+          const fresh = await getWord(word.id);
+          // اگر واژه در پنجرهٔ جزئیات حذف شده باشد از صف برداشته می‌شود
+          queue = fresh ? queue.map((w) => (w.id === word.id ? { ...fresh } : w)) : queue.filter((w) => w.id !== word.id);
+          draw();
+        },
+      });
     });
     container.querySelector('#review-delete')?.addEventListener('click', async () => {
       const ok = await confirmDialog(`واژهٔ «${word.term}» حذف شود؟`, { danger: true });
-      if (ok) { await deleteWord(word.id); queue.shift(); revealed = false; toast('واژه حذف شد'); draw(); }
+      if (!ok || disposed) return;
+      await deleteWord(word.id);
+      // ممکن است در این فاصله صف تغییر کرده باشد؛ فقط همین واژه حذف شود
+      queue = queue.filter((w) => w.id !== word.id);
+      revealed = false;
+      toast('واژه حذف شد');
+      draw();
     });
   }
 
   function drawWaiting(word) {
+    mode = 'waiting';
+    revealed = false;
     const render = () => {
+      if (disposed) return;
       const wait = Math.max(0, word.due - Date.now());
       if (wait <= 0) { revealed = false; draw(); return; }
       container.innerHTML = `
@@ -140,19 +166,42 @@ export async function renderReview(container) {
           </div>
         </div>`;
       container.querySelector('#review-exit').addEventListener('click', () => navigate('#/leitner'));
-      container.querySelector('#wait-skip').addEventListener('click', () => { clearWait(); revealed = false; draw(); });
+      // ادامهٔ زودهنگام: همین کارت یک بار پیش از موعد نمایش داده می‌شود
+      // (قبلاً فقط همان صفحهٔ انتظار دوباره رسم می‌شد)
+      container.querySelector('#wait-skip').addEventListener('click', () => { clearWait(); earlyId = word.id; revealed = false; draw(); });
       waitTimer = setTimeout(render, Math.min(wait, 1000));
     };
     render();
   }
 
-  async function rate(rating) {
-    const word = queue.shift();
-    const updated = review(word, rating);
+  async function rate(grade) {
+    // فقط وقتی کارت جاری نمایش داده شده و معنی‌اش دیده شده؛ و فقط یک نمره در هر لحظه
+    if (rating || mode !== 'card' || !revealed) return;
+    const word = queue[0];
+    if (!word) return;
+    rating = true;
+    container.querySelectorAll('[data-rate]').forEach((b) => { b.disabled = true; });
+    const now = new Date();
+    const updated = review(word, grade, now);
     const { _log, ...record } = updated;
-    await updateWord(record);
-    await addReview({ wordId: word.id, rating, reviewedAt: Date.now(), state: updated.state, due: updated.due });
-    counts[rating]++;
+    try {
+      // کارت و رکورد مرور در یک تراکنش ذخیره می‌شوند
+      await recordReview(record, { wordId: word.id, rating: grade, reviewedAt: now.getTime(), state: updated.state, due: updated.due });
+    } catch (err) {
+      console.error(err);
+      rating = false;
+      if (disposed) return;
+      container.querySelectorAll('[data-rate]').forEach((b) => { b.disabled = false; });
+      toast('ذخیرهٔ مرور ناموفق بود؛ دوباره تلاش کنید', 'error');
+      return;
+    }
+    rating = false;
+    if (disposed) return;
+    // کارت فقط پس از ذخیرهٔ موفق از صف برداشته می‌شود
+    if (queue[0]?.id === word.id) queue.shift();
+    else queue = queue.filter((w) => w.id !== word.id);
+    if (earlyId === word.id) earlyId = null;
+    counts[grade]++;
     answered++;
     nextDues.push(updated.due);
     const delay = updated.due - Date.now();
@@ -160,7 +209,7 @@ export async function renderReview(container) {
     const stillLearning = updated.state === State.Learning || updated.state === State.Relearning;
     if (stillLearning && delay <= SESSION_HORIZON && tries < MAX_ATTEMPTS) {
       attempts.set(word.id, tries + 1);
-      insertByDue(updated);
+      insertByDue(record);
     }
     revealed = false;
     draw();
@@ -168,6 +217,7 @@ export async function renderReview(container) {
 
   function drawSummary() {
     finished = true;
+    mode = 'summary';
     clearWait();
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
     const recalled = counts[Rating.Good] + counts[Rating.Easy];
@@ -194,11 +244,13 @@ export async function renderReview(container) {
   }
 
   function onKey(e) {
-    if (e.target.closest('input, textarea, select')) return;
-    if (finished) return;
+    if (finished || e.repeat || e.defaultPrevented) return;
+    // وقتی مودال/شیت باز است یا کاربر در فیلد متنی تایپ می‌کند، میان‌برها غیرفعال‌اند
+    if (isDialogOpen() || isEditableTarget(e.target)) return;
     if (e.key === 'Escape') { navigate('#/leitner'); return; }
+    if (mode !== 'card') return;
     if (!revealed && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); revealed = true; draw(); return; }
-    if (revealed && ['1', '2', '3', '4'].includes(e.key)) { rate(Number(e.key)); }
+    if (revealed && ['1', '2', '3', '4'].includes(e.key)) { e.preventDefault(); rate(Number(e.key)); }
   }
   document.addEventListener('keydown', onKey);
 
@@ -208,5 +260,5 @@ export async function renderReview(container) {
   } else {
     draw();
   }
-  return () => { clearWait(); document.removeEventListener('keydown', onKey); };
+  return () => { disposed = true; clearWait(); document.removeEventListener('keydown', onKey); };
 }

@@ -1,4 +1,4 @@
-import { listWords, listBooks, findWord, addWord } from './db.js';
+import { listWords, listBooks, importWords } from './db.js';
 import { normalizeTerm } from './text.js';
 import { State } from './fsrs.js';
 
@@ -29,6 +29,37 @@ export async function exportBackup() {
     })),
   };
   return JSON.stringify(data, null, 2);
+}
+
+const SUPPORTED_VERSION = 1;
+const MAX_TEXT = 20000;
+// بازهٔ معقول برای زمان‌ها (میلی‌ثانیه از ۱۹۷۰): ۲۰۰۰ تا ۲۲۰۰ میلادی
+const MIN_TIME = Date.UTC(2000, 0, 1);
+const MAX_TIME = Date.UTC(2200, 0, 1);
+
+function finiteNumber(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function timestamp(v) {
+  let n = finiteNumber(v);
+  if (n == null && typeof v === 'string') {
+    const parsed = Date.parse(v);
+    n = Number.isFinite(parsed) ? parsed : null;
+  }
+  if (n == null || n < MIN_TIME || n > MAX_TIME) return null;
+  return Math.round(n);
+}
+
+function nonNegInt(v, fallback = 0) {
+  const n = finiteNumber(v);
+  return n != null && n >= 0 ? Math.floor(n) : fallback;
+}
+
+function text(v) {
+  return typeof v === 'string' ? v.slice(0, MAX_TEXT) : '';
 }
 
 // خلاصهٔ تغییراتِ بازیابی پیش از اعمال — خالص و بدون دسترسی به دیتابیس.
@@ -70,58 +101,109 @@ export function previewImportData(jsonStr, { words: existingWords = [], books: e
   return { ok: true, total: data.words.length, addCount, skipCount, withMeaning, withSentence, withBook, sampleTerms, exportedAt: data.exportedAt ?? null };
 }
 
-export async function importBackup(jsonStr) {
+/**
+ * فایل پشتیبان را پیش از هر نوشتنی کامل اعتبارسنجی و نرمال می‌کند.
+ * خروجی: { records, rejected, reset }
+ *  - rejected: ردیف‌هایی که واژهٔ معتبر نداشتند
+ *  - reset: کارت‌هایی که داده‌های زمان‌بندی‌شان نامعتبر بود و به «جدید» برگشتند
+ */
+export function parseBackup(jsonStr, books = [], now = Date.now()) {
   let data;
   try {
     data = JSON.parse(jsonStr);
   } catch {
     throw new Error('فایل JSON معتبر نیست.');
   }
-  if (!data || data.app !== 'langland') {
+  if (!data || typeof data !== 'object' || data.app !== 'langland') {
     throw new Error('فایل پشتیبان معتبر نیست (مربوط به زبان‌لند نیست).');
   }
+  const version = data.version == null ? 1 : Number(data.version);
+  if (!Number.isInteger(version) || version < 1) throw new Error('نسخهٔ فایل پشتیبان معتبر نیست.');
+  if (version > SUPPORTED_VERSION) throw new Error('این فایل پشتیبان با نسخهٔ جدیدتری از برنامه ساخته شده است.');
   if (!Array.isArray(data.words)) throw new Error('فایل پشتیبان معتبر نیست.');
-  const books = await listBooks();
-  let count = 0;
+
+  const records = [];
+  let rejected = 0;
+  let reset = 0;
   for (const item of data.words) {
-    if (!item || typeof item !== 'object') continue;
-    const term = String(item.term ?? '').trim();
-    if (!term) continue;
-    const key = normalizeTerm(term);
+    if (!item || typeof item !== 'object' || Array.isArray(item)) { rejected++; continue; }
+    const term = typeof item.term === 'string' ? item.term.trim().slice(0, 300) : '';
+    const key = term ? normalizeTerm(term) : '';
+    if (!key) { rejected++; continue; }
+
     let bookId = 0;
-    if (item.bookTitle) {
+    if (typeof item.bookTitle === 'string' && item.bookTitle) {
       const book = books.find((b) => b.title === item.bookTitle);
       if (book) bookId = book.id;
     }
-    const existing = await findWord(bookId, key);
-    if (existing) continue;
-    const card = item.card || {};
-    const createdAt = Number(item.createdAt ?? Date.now());
-    const lastReview = card.lastReview != null ? Number(card.lastReview) : null;
-    const state = lastReview == null ? State.New : Number(card.state ?? 1);
-    await addWord({
+
+    const card = item.card && typeof item.card === 'object' ? item.card : {};
+    const createdAt = timestamp(item.createdAt) ?? now;
+    const lastReview = timestamp(card.lastReview);
+    const rawState = finiteNumber(card.state);
+    const stability = finiteNumber(card.stability);
+    const difficulty = finiteNumber(card.difficulty);
+    const due = timestamp(card.due);
+
+    const base = {
       bookId,
       term,
       lookupKey: key,
-      meaning: String(item.meaning ?? ''),
-      sentence: String(item.sentence ?? ''),
-      bookTitle: item.bookTitle ? String(item.bookTitle) : '',
-      cfi: item.cfi ?? null,
+      meaning: text(item.meaning),
+      sentence: text(item.sentence),
+      cfi: typeof item.cfi === 'string' ? item.cfi : null,
       createdAt,
-      state,
-      step: card.step != null ? Number(card.step) : 0,
-      stability: card.stability != null ? Number(card.stability) : null,
-      difficulty: card.difficulty != null ? Number(card.difficulty) : null,
-      due: Number(card.due ?? createdAt),
-      lastReview,
-      reps: Number(card.reps ?? 0),
-      lapses: Number(card.lapses ?? 0),
       elapsedDays: 0,
       scheduledDays: 0,
-    });
-    count++;
+    };
+
+    const reviewed = lastReview != null;
+    const validScheduling = reviewed
+      && [State.Learning, State.Review, State.Relearning].includes(rawState)
+      && stability != null && stability > 0
+      && difficulty != null && difficulty >= 1 && difficulty <= 10
+      && due != null;
+
+    if (validScheduling) {
+      records.push({
+        ...base,
+        state: rawState,
+        step: nonNegInt(card.step, 0),
+        stability,
+        difficulty,
+        due,
+        lastReview,
+        reps: nonNegInt(card.reps, 0),
+        lapses: nonNegInt(card.lapses, 0),
+      });
+    } else {
+      // کارت مرورنشده، یا داده‌های زمان‌بندی نامعتبر → کارت جدید (واژه حفظ می‌شود)
+      if (reviewed) reset++;
+      records.push({
+        ...base,
+        state: State.New,
+        step: 0,
+        stability: null,
+        difficulty: null,
+        due: reviewed ? now : (due ?? createdAt),
+        lastReview: null,
+        reps: 0,
+        lapses: 0,
+      });
+    }
   }
-  return count;
+  return { records, rejected, reset };
+}
+
+/**
+ * بازیابی پشتیبان: ابتدا کل فایل اعتبارسنجی می‌شود، سپس همه در یک تراکنش نوشته می‌شوند.
+ * خروجی: { added, merged, skipped, rejected, reset }
+ */
+export async function importBackup(jsonStr) {
+  const books = await listBooks();
+  const { records, rejected, reset } = parseBackup(jsonStr, books);
+  const result = await importWords(records);
+  return { ...result, rejected, reset };
 }
 
 export function downloadJson(filename, jsonStr) {

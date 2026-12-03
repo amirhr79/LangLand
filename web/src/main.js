@@ -10,7 +10,7 @@ import { renderReview } from './views/review.js';
 import { renderDictionary } from './views/dictionary.js';
 import { renderSettings } from './views/settings.js';
 import { icon } from './components/icons.js';
-import { toast } from './components/ui.js';
+import { toast, escapeHtml } from './components/ui.js';
 import { faDigits } from './lib/text.js';
 import dictionaryUrl from '../../assets/dictionary.ll.gz?url';
 import iconUrl from '../../assets/icon.png?url';
@@ -69,7 +69,13 @@ function setActiveNav(route) {
   });
 }
 
+let routeGen = 0;
+
 async function route() {
+  // هر ناوبری یک شمارهٔ نسل و یک ظرف جدا دارد؛ اگر کاربر پیش از پایان بارگذاری
+  // صفحه به صفحهٔ دیگری برود، نتیجهٔ دیرهنگام روی صفحهٔ جدید نمی‌نشیند و
+  // پاک‌سازی‌اش (مثلاً بستن کتاب‌خوان) بلافاصله اجرا می‌شود.
+  const gen = ++routeGen;
   const hash = window.location.hash || '#/library';
   const parts = hash.replace(/^#\//, '').split('/');
   const name = parts[0] || 'library';
@@ -77,25 +83,38 @@ async function route() {
   const view = document.getElementById('view');
   if (!view) return;
 
-  currentCleanup?.();
+  const previousCleanup = currentCleanup;
   currentCleanup = null;
+  try { previousCleanup?.(); } catch (err) { console.error(err); }
   const fullscreen = name === 'reader' || name === 'review';
   app.classList.toggle('fullscreen', fullscreen);
   setActiveNav(name === 'online' ? 'library' : name);
+  const mount = document.createElement('div');
+  mount.className = 'view-mount';
+  view.replaceChildren(mount);
   view.scrollTop = 0;
 
+  let cleanup = null;
   try {
-    if (name === 'reader') currentCleanup = await renderReader(view, Number(param));
-    else if (name === 'online') currentCleanup = renderOnlineLibrary(view);
-    else if (name === 'review') currentCleanup = await renderReview(view);
-    else if (name === 'leitner') currentCleanup = await renderLeitner(view);
-    else if (name === 'dictionary') currentCleanup = await renderDictionary(view);
-    else if (name === 'settings') currentCleanup = await renderSettings(view);
-    else currentCleanup = await renderLibrary(view);
+    if (name === 'reader') cleanup = await renderReader(mount, Number(param));
+    else if (name === 'online') cleanup = renderOnlineLibrary(mount);
+    else if (name === 'review') cleanup = await renderReview(mount);
+    else if (name === 'leitner') cleanup = await renderLeitner(mount);
+    else if (name === 'dictionary') cleanup = await renderDictionary(mount);
+    else if (name === 'settings') cleanup = await renderSettings(mount);
+    else cleanup = await renderLibrary(mount);
   } catch (err) {
     console.error(err);
-    view.innerHTML = `<div class="page"><div class="notice notice-warn">${icon('info', 18)}<span>خطا در بارگذاری صفحه: ${err.message}</span></div></div>`;
+    if (gen !== routeGen) return;
+    mount.innerHTML = `<div class="page"><div class="notice notice-warn">${icon('info', 18)}<span>خطا در بارگذاری صفحه: ${escapeHtml(err?.message || String(err))}</span></div></div>`;
+    return;
   }
+  if (gen !== routeGen) {
+    // این صفحه دیگر جاری نیست
+    try { if (typeof cleanup === 'function') cleanup(); } catch (err) { console.error(err); }
+    return;
+  }
+  currentCleanup = typeof cleanup === 'function' ? cleanup : null;
 }
 
 async function boot() {

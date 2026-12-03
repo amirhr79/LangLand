@@ -5,12 +5,14 @@
   "type": "module",
   "description": "LangLand PWA — offline English reading with Persian dictionary and FSRS flashcards",
   "scripts": {
-    "dev": "vite --host 0.0.0.0 --port 5173",
+    "dev": "vite --port 5173",
     "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "preview": "vite preview --port 4173",
     "test": "node --test tests/unit/*.test.js",
     "test:e2e": "node tests/e2e/run.js",
-    "catalog:validate": "node scripts/validate-catalog.js"
+    "catalog:validate": "node scripts/validate-catalog.js",
+    "dev:lan": "vite --host 0.0.0.0 --port 5173",
+    "preview:lan": "vite preview --host 0.0.0.0 --port 4173"
   },
   "dependencies": {
     "epubjs": "^0.3.93",
@@ -21,6 +23,8 @@
   },
   "devDependencies": {
     "@sparticuz/chromium": "^158.0.0",
+    "fake-indexeddb": "^6.2.8",
+    "jsdom": "^26.1.0",
     "playwright-core": "^1.65.1",
     "vite": "^7.3.8",
     "vite-plugin-pwa": "^1.2.0"
