@@ -165,21 +165,27 @@ try {
   check('single tap opens that word individually', tapOpened);
   if (tapOpened) { await page.click('.sheet-close').catch(() => {}); await page.waitForTimeout(300); }
 
-  // select a phrase → natural translation of the WHOLE selection (stubbed service), never word-by-word
-  await page.evaluate(() => { Object.defineProperty(globalThis, 'Translator', { value: undefined, configurable: true }); });
+  // select a phrase → natural translation popup next to the text (stubbed service), never word-by-word
+  await page.evaluate(() => {
+    Object.defineProperty(globalThis, 'Translator', { value: undefined, configurable: true });
+    Object.defineProperty(globalThis, 'LanguageModel', { value: undefined, configurable: true });
+  });
   let trMode = 'fail';
   await page.route('**/translate_a/single**', (route) => route.fulfill({
     status: trMode === 'ok' ? 200 : 500,
     contentType: 'application/json',
     headers: { 'access-control-allow-origin': '*' },
     body: trMode === 'ok'
-      ? JSON.stringify([[['ترجمهٔ طبیعی و یک‌تکهٔ همین بخش است.', 'src', null, null, 3]], null, 'en'])
+      ? JSON.stringify({ sentences: [{ trans: 'ترجمهٔ طبیعی و یک‌تکهٔ همین بخش است.' }], src: 'en' })
       : '{"error":true}',
+  }));
+  await page.route('**/api.mymemory.translated.net/**', (route) => route.fulfill({
+    status: 500, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":true}',
   }));
   const selectPhrase = async () => {
     for (const frame of page.frames().filter((f) => f !== page.mainFrame())) {
       try {
-        const ok = await frame.evaluate(() => {
+        const local = await frame.evaluate(() => {
           const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
           let node;
           while ((node = walker.nextNode())) {
@@ -191,36 +197,48 @@ try {
               const sel = window.getSelection();
               sel.removeAllRanges();
               sel.addRange(range);
-              return true;
+              const r = range.getBoundingClientRect();
+              return { top: r.top, bottom: r.bottom };
             }
           }
-          return false;
+          return null;
         });
-        if (ok) {
+        if (local) {
           await page.waitForTimeout(800);
           const shown = await page.evaluate(() => { const t = document.getElementById('sel-toolbar'); return !!t && !t.hidden; });
-          if (shown) return true;
+          if (shown) {
+            const frameBox = await frame.frameElement().then((h) => h.evaluate((el) => {
+              const b = el.getBoundingClientRect();
+              return { top: b.top };
+            }));
+            return { top: frameBox.top + local.top, bottom: frameBox.top + local.bottom };
+          }
         }
       } catch { /* try the next frame */ }
     }
-    return false;
+    return null;
   };
-  const phraseSelected = await selectPhrase();
-  check('selecting a phrase shows the floating toolbar', phraseSelected);
-  if (phraseSelected) {
+  const phraseRect = await selectPhrase();
+  check('selecting a phrase shows the floating toolbar', !!phraseRect);
+  if (phraseRect) {
     await page.click('#sel-translate');
-    await page.waitForSelector('#tr-retry', { timeout: 10000 }).catch(() => {});
+    await page.waitForSelector('#tr-retry', { timeout: 15000 }).catch(() => {});
     check('translation failure shows a clear retry action', await page.locator('#tr-retry').count() === 1);
     trMode = 'ok';
     await page.click('#tr-retry');
-    await page.waitForSelector('#translate-fa', { timeout: 10000 }).catch(() => {});
-    const fa = ((await page.locator('#translate-fa').textContent().catch(() => '')) || '').trim();
+    await page.waitForSelector('#tr-fa', { timeout: 15000 }).catch(() => {});
+    const fa = ((await page.locator('#tr-fa').textContent().catch(() => '')) || '').trim();
     check('selection translate shows one natural translation of the whole selection', fa === 'ترجمهٔ طبیعی و یک‌تکهٔ همین بخش است.');
-    check('translation sheet keeps the selected source text', await page.locator('.translate-sheet .sentence').count() === 1);
-    check('translation is not word-by-word glosses', await page.locator('.dict-sheet-panel .sense-tr').count() === 0 && await page.locator('.dict-sheet-panel .dict-entry').count() === 0);
+    check('translation popup keeps the selected source text', ((await page.locator('#tr-popup .tr-source').textContent().catch(() => '')) || '').trim().length > 0);
+    check('translation is not word-by-word glosses', await page.locator('#tr-popup .dict-entry').count() === 0 && await page.locator('#tr-popup .sense-tr').count() === 0);
+    const pb = await page.locator('#tr-popup').boundingBox().catch(() => null);
+    const vp = page.viewportSize();
+    const anchored = !!pb && pb.y >= 0 && pb.y + pb.height <= (vp?.height ?? 900) + 1
+      && (Math.abs(pb.y - phraseRect.bottom) < 170 || Math.abs(pb.y + pb.height - phraseRect.top) < 170);
+    check('translation popup opens next to the selection', anchored);
     await page.screenshot({ path: `${OUT}03c-translate.png` });
-    await page.click('.sheet-close').catch(() => {});
-    await page.waitForTimeout(300);
+    await page.click('#tr-close').catch(() => {});
+    await page.waitForTimeout(250);
   }
 
   // edge tap zones actually turn pages (after the word-tap checks so the sample words stay on screen)
@@ -259,6 +277,7 @@ try {
 
   // Select a sourced idiom in a real EPUB and verify the reader sheet includes the approximate literal gloss.
   let readerIdiomShown = false;
+  let idiomChipShown = false;
   try {
     await gotoHash('#/online', '.online-book-card');
     const tomCard = page.locator('.online-book-card[data-book-id="adventures-of-tom-sawyer"]');
@@ -304,11 +323,48 @@ try {
       await page.click('#sel-meaning');
       await page.waitForFunction(() => document.querySelector('.dict-sheet-panel .idiom-details')?.textContent.includes('واژه‌به‌واژهٔ تقریبی'), null, { timeout: 10000 });
       readerIdiomShown = await page.locator('.dict-sheet-panel .entry-term').textContent() === 'in the long run';
+
+      // ترجمهٔ همان بخش: پاپ‌آپ ترجمه، اصطلاح شناخته‌شده را با معنی curated نشان می‌دهد
+      await page.click('.sheet-close').catch(() => {});
+      await page.waitForTimeout(350);
+      let reselected = false;
+      for (const frame of page.frames().filter((f) => f !== page.mainFrame())) {
+        try {
+          reselected = await frame.evaluate(() => {
+            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            let node;
+            while ((node = walker.nextNode())) {
+              const index = node.textContent.toLowerCase().indexOf('in the long run');
+              if (index < 0) continue;
+              const range = document.createRange();
+              range.setStart(node, index);
+              range.setEnd(node, index + 'in the long run'.length);
+              const selection = window.getSelection();
+              selection.removeAllRanges();
+              selection.addRange(range);
+              return true;
+            }
+            return false;
+          });
+          if (reselected) break;
+        } catch { /* try the next EPUB frame */ }
+      }
+      if (reselected) {
+        await page.waitForFunction(() => {
+          const toolbar = document.getElementById('sel-toolbar');
+          return toolbar && !toolbar.hidden;
+        }, null, { timeout: 10000 });
+        await page.click('#sel-translate');
+        await page.waitForSelector('#tr-popup', { timeout: 15000 });
+        await page.waitForSelector('#tr-fa', { timeout: 15000 }).catch(() => {});
+        idiomChipShown = ((await page.locator('#tr-popup .tr-idiom-chip').textContent().catch(() => '')) || '').includes('درازمدت');
+      }
     }
   } catch (err) {
     console.log('READER IDIOM CHECK ERROR:', err.message);
   }
   check('reader text selection shows idiomatic meaning and approximate literal gloss', readerIdiomShown);
+  check('translation popup surfaces known idioms with their curated meaning', idiomChipShown);
 
   // leitner + review
   await gotoHash('#/leitner', '.word-row');

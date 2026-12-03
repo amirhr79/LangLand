@@ -294,11 +294,33 @@ h1, h2, h3 { margin: 0; line-height: 1.35; }
   padding: var(--s3) var(--s4); border-radius: var(--r-sm); margin: var(--s3) 0 0;
   font-size: var(--fs-sm); line-height: 1.8; color: #33475b; font-style: italic;
 }
-.translate-sheet .sentence { margin: 0 0 var(--s3); }
-.translate-fa {
-  font-size: var(--fs-lg); font-weight: 700; color: var(--ink);
-  line-height: 1.8; margin: 0 0 var(--s2);
+/* پاپ‌آپ ترجمه کنار بخش انتخاب‌شده */
+.tr-popup {
+  position: fixed; z-index: 70; width: min(360px, calc(100vw - 20px));
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md);
+  box-shadow: var(--shadow-lg); padding: var(--s3) var(--s4) var(--s4);
+  max-height: min(46vh, 420px); overflow: auto; animation: pop 0.12s ease-out;
 }
+.tr-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.tr-title { font-weight: 800; color: var(--primary-deep); font-size: var(--fs-sm); }
+.tr-source {
+  background: var(--primary-soft); border-inline-start: 3px solid var(--primary);
+  padding: var(--s2) var(--s3); border-radius: var(--r-sm); margin: var(--s2) 0 var(--s3);
+  font-size: var(--fs-sm); line-height: 1.7; color: #33475b; font-style: italic;
+  max-height: 6.5em; overflow: auto;
+}
+.tr-fa { font-size: var(--fs-lg); font-weight: 700; color: var(--ink); line-height: 1.8; margin: 0; }
+.tr-idioms { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s3); }
+.tr-idiom-chip {
+  background: var(--amber-soft); color: #8a6116; border-radius: var(--r-full);
+  padding: 4px 12px; font-size: var(--fs-xs); line-height: 1.7;
+}
+.tr-actions {
+  display: flex; align-items: center; gap: var(--s2);
+  margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--border);
+}
+.tr-actions .btn-primary { margin-inline-start: auto; }
+.tr-result > .btn-primary { margin-top: var(--s3); }
 .notice { display: flex; align-items: center; gap: var(--s3); padding: var(--s4); border-radius: var(--r-md); font-size: var(--fs-base); }
 .notice-warn { background: var(--amber-soft); color: #8a6116; }
 .loading { text-align: center; color: var(--muted); padding: var(--s5); display: flex; align-items: center; justify-content: center; gap: var(--s2); }

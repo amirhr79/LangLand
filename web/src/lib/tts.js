@@ -10,16 +10,17 @@ export function ttsAvailable() {
   return typeof window !== 'undefined' && 'speechSynthesis' in window;
 }
 
-export function speak(text) {
+export function speak(text, lang = 'en-US') {
   if (!enabled || !ttsAvailable() || !text) return false;
   try {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'en-US';
+    utterance.lang = lang;
     utterance.rate = Math.max(0.3, Math.min(1.2, rate + 0.35));
     const voices = window.speechSynthesis.getVoices();
-    const english = voices.find((v) => /^en([-_]|$)/i.test(v.lang));
-    if (english) utterance.voice = english;
+    const prefix = lang.slice(0, 2).toLowerCase();
+    const preferred = voices.find((v) => v.lang.replace('_', '-').toLowerCase().startsWith(prefix));
+    if (preferred) utterance.voice = preferred;
     window.speechSynthesis.speak(utterance);
     return true;
   } catch {

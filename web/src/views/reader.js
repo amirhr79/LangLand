@@ -69,6 +69,7 @@ export async function renderReader(container, bookId) {
   let activeSheet = null;
   let pendingSelection = null;
   let lastSwipeAt = 0;
+  let popup = null;
 
   container.innerHTML = `
     <div class="reader-screen">
@@ -122,22 +123,31 @@ export async function renderReader(container, bookId) {
     }
   }
 
-  function showToolbar(contents, cfiRange) {
+  function selectionViewportRect(contents, cfiRange) {
     let range = null;
     try { range = contents.range(cfiRange); } catch { /* ignore */ }
-    if (!range) return;
+    if (!range) return null;
     const rect = range.getBoundingClientRect();
     const iframe = contents.document.defaultView?.frameElement;
-    if (!iframe || !rect || (rect.width === 0 && rect.height === 0)) return;
+    if (!iframe || !rect || (rect.width === 0 && rect.height === 0)) return null;
     const ir = iframe.getBoundingClientRect();
-    const top = ir.top + rect.top;
-    const bottom = ir.top + rect.bottom;
-    const centerX = ir.left + rect.left + rect.width / 2;
+    return {
+      left: ir.left + rect.left,
+      top: ir.top + rect.top,
+      right: ir.left + rect.right,
+      bottom: ir.top + rect.bottom,
+    };
+  }
+
+  function showToolbar(contents, cfiRange) {
+    const rect = selectionViewportRect(contents, cfiRange);
+    if (!rect) return;
     toolbar.hidden = false;
     const tw = toolbar.offsetWidth, th = toolbar.offsetHeight;
+    const centerX = (rect.left + rect.right) / 2;
     const left = Math.max(8, Math.min(centerX - tw / 2, window.innerWidth - tw - 8));
-    let ttop = top - th - 10;
-    if (ttop < 8) ttop = Math.min(bottom + 10, window.innerHeight - th - 8);
+    let ttop = rect.top - th - 10;
+    if (ttop < 8) ttop = Math.min(rect.bottom + 10, window.innerHeight - th - 8);
     toolbar.style.left = `${left}px`;
     toolbar.style.top = `${ttop}px`;
   }
@@ -320,44 +330,90 @@ export async function renderReader(container, bookId) {
     });
   }
 
-  // ترجمهٔ طبیعی و یک‌تکهٔ بخش انتخاب‌شده (نه کلمه‌به‌کلمه)
-  function openTranslateSheet(sel) {
+  // پاپ‌آپ ترجمه درست کنار بخش انتخاب‌شده (الگوی محصولات موفق: بدون ترک متن) — نه شیت پایین صفحه
+  function closeTranslatePopup() {
+    popup?.remove();
+    popup = null;
+    window.removeEventListener('resize', closeTranslatePopup);
+  }
+
+  function positionPopup(el, rect) {
+    const w = el.offsetWidth, h = el.offsetHeight;
+    const margin = 10;
+    let left = rect ? rect.left : (window.innerWidth - w) / 2;
+    let top = rect ? rect.bottom + 10 : 80;
+    if (rect && top + h > window.innerHeight - margin) top = rect.top - h - 10;
+    left = Math.max(margin, Math.min(left, window.innerWidth - w - margin));
+    top = Math.max(margin, Math.min(top, window.innerHeight - h - margin));
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+  }
+
+  function openTranslatePopup(sel) {
     const text = sel?.text || '';
     if (!text) return;
-    const { cfi, sentence } = sel;
+    const { cfi, sentence, rect } = sel;
     hideToolbar();
     activeSheet?.close();
-    const body = document.createElement('div');
-    body.className = 'dict-sheet translate-sheet';
-    const sheet = openSheet({ title: 'ترجمه', body, className: 'dict-sheet-panel', onClose: () => clearSelections() });
-    activeSheet = sheet;
+    closeTranslatePopup();
+
+    const el = document.createElement('div');
+    el.className = 'tr-popup';
+    el.id = 'tr-popup';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', 'ترجمهٔ بخش انتخاب‌شده');
+    el.innerHTML = `
+      <div class="tr-head">
+        <span class="tr-title">ترجمه</span>
+        <button class="icon-btn" id="tr-close" aria-label="بستن">${icon('close', 18)}</button>
+      </div>
+      <p class="tr-source" dir="ltr">${escapeHtml(text)}</p>
+      <div class="tr-result" id="tr-result"><div class="loading">${icon('search', 16)} در حال ترجمه…</div></div>`;
+    container.querySelector('.reader-screen').appendChild(el);
+    popup = el;
+    positionPopup(el, rect);
+    el.querySelector('#tr-close').addEventListener('click', closeTranslatePopup);
+    window.addEventListener('resize', closeTranslatePopup);
 
     const run = () => {
-      body.innerHTML = `<div class="loading">${icon('search', 18)} در حال ترجمه…</div>`;
-      translateText(text).then((fa) => {
-        body.innerHTML = `
-          <blockquote class="sentence" dir="ltr">${escapeHtml(text)}</blockquote>
-          <div class="translate-fa" id="translate-fa">${escapeHtml(fa)}</div>
-          <div class="btn-row dict-sheet-actions">
-            <button class="icon-btn" id="tr-speak" aria-label="تلفظ">${icon('volume', 20)}</button>
-            <button class="icon-btn" id="tr-copy" aria-label="کپی ترجمه">${icon('copy', 20)}</button>
+      const result = el.querySelector('#tr-result');
+      result.innerHTML = `<div class="loading">${icon('search', 16)} در حال ترجمه…</div>`;
+      positionPopup(el, rect);
+      // اصطلاح‌های شناخته‌شدهٔ متن (از ۶۷۵ اصطلاح curated) به‌عنوان «gloss» به موتور ترجمه داده می‌شوند
+      dictionaryLookup(text).catch(() => ({ entries: [] })).then(async (lookup) => {
+        const idiomFa = (e) => (e.senses?.[0]?.tr || []).filter(Boolean).join('، ');
+        const idioms = (lookup.entries || []).filter((e) => e.kind === 'idiom' && idiomFa(e)).slice(0, 3);
+        const hints = idioms.map((e) => ({ term: e.display || e.term, fa: idiomFa(e) }));
+        const { text: fa } = await translateText(text, { hints });
+        if (!el.isConnected) return;
+        result.innerHTML = `
+          ${idioms.length ? `<div class="tr-idioms">${idioms.map((e) => `<span class="tr-idiom-chip"><b dir="ltr">${escapeHtml(e.display || e.term)}</b> یعنی «${escapeHtml(idiomFa(e))}»</span>`).join('')}</div>` : ''}
+          <p class="tr-fa" id="tr-fa">${escapeHtml(fa)}</p>
+          <div class="tr-actions">
+            <button class="icon-btn" id="tr-speak-en" aria-label="تلفظ متن انگلیسی" title="تلفظ متن انگلیسی">${icon('volume', 20)}</button>
+            <button class="icon-btn" id="tr-speak-fa" aria-label="تلفظ ترجمه" title="تلفظ ترجمه">${icon('volume', 20)}</button>
+            <button class="icon-btn" id="tr-copy" aria-label="کپی ترجمه" title="کپی ترجمه">${icon('copy', 20)}</button>
             <button class="btn btn-primary" id="tr-save">${icon('plus', 18)} افزودن به لایتنر</button>
           </div>`;
-        body.querySelector('#tr-speak').addEventListener('click', () => { if (!speak(text)) toast('تلفظ در دسترس نیست', 'error'); });
-        body.querySelector('#tr-copy').addEventListener('click', () => copyText(fa));
-        body.querySelector('#tr-save').addEventListener('click', async () => {
+        positionPopup(el, rect);
+        result.querySelector('#tr-speak-en').addEventListener('click', () => { if (!speak(text)) toast('تلفظ در دسترس نیست', 'error'); });
+        result.querySelector('#tr-speak-fa').addEventListener('click', () => { if (!speak(fa, 'fa-IR')) toast('تلفظ در دسترس نیست', 'error'); });
+        result.querySelector('#tr-copy').addEventListener('click', () => copyText(fa));
+        result.querySelector('#tr-save').addEventListener('click', async () => {
           try {
             await saveSelectionWord({ text, cfi, sentence }, fa);
-            sheet.close();
+            closeTranslatePopup();
           } catch (err) {
             toast(err.message || 'خطا در ذخیره', 'error');
           }
         });
       }).catch(() => {
-        body.innerHTML = `
+        if (!el.isConnected) return;
+        result.innerHTML = `
           <div class="notice notice-warn">${icon('info', 18)}<span>ترجمه در دسترس نیست؛ اتصال اینترنت را بررسی کنید.</span></div>
-          <div class="btn-row dict-sheet-actions"><button class="btn btn-primary" id="tr-retry">${icon('refresh', 18)} تلاش دوباره</button></div>`;
-        body.querySelector('#tr-retry').addEventListener('click', run);
+          <div class="tr-actions"><button class="btn btn-primary" id="tr-retry">${icon('refresh', 18)} تلاش دوباره</button></div>`;
+        result.querySelector('#tr-retry').addEventListener('click', run);
+        positionPopup(el, rect);
       });
     };
     run();
@@ -514,7 +570,7 @@ export async function renderReader(container, bookId) {
     clearSelections();
   });
   container.querySelector('#sel-translate').addEventListener('click', () => {
-    if (pendingSelection) openTranslateSheet(pendingSelection);
+    if (pendingSelection) openTranslatePopup(pendingSelection);
   });
   container.querySelector('#sel-meaning').addEventListener('click', () => {
     if (pendingSelection) openSelectionSheet(pendingSelection);
@@ -552,13 +608,16 @@ export async function renderReader(container, bookId) {
       const text = selection?.toString().trim();
       if (!text) { hideToolbar(); return; }
       const sentence = extractSentence(pageTextOf(contents), text);
-      pendingSelection = { text, cfi: cfiRange, sentence };
+      const rect = selectionViewportRect(contents, cfiRange);
+      pendingSelection = { text, cfi: cfiRange, sentence, rect };
       hint.classList.add('hide');
+      closeTranslatePopup();
       showToolbar(contents, cfiRange);
     });
 
     rendition.on('click', (event, contents) => {
       if (Date.now() - lastSwipeAt < 450) return; // پس از کشیدن انگشت، کلیک ناخواسته باز نشود
+      closeTranslatePopup();
       if (event?.target?.closest?.('a')) return;
       const sel = contents?.window?.getSelection?.();
       if (sel && !sel.isCollapsed && sel.toString().trim()) return;
@@ -575,6 +634,7 @@ export async function renderReader(container, bookId) {
 
     rendition.on('relocated', (location) => {
       hideToolbar();
+      closeTranslatePopup();
       currentCfi = location?.start?.cfi || currentCfi;
       const pct = location?.start?.percentage ?? currentProgress;
       if (typeof pct === 'number' && !Number.isNaN(pct)) {
@@ -636,7 +696,8 @@ export async function renderReader(container, bookId) {
     if (e.key === 'ArrowRight') rendition?.next();
     else if (e.key === 'ArrowLeft') rendition?.prev();
     else if (e.key === 'Escape') {
-      if (!toolbar.hidden) hideToolbar();
+      if (popup) closeTranslatePopup();
+      else if (!toolbar.hidden) hideToolbar();
       else if (!activeSheet) navigate('#/library');
     }
   }
@@ -647,6 +708,7 @@ export async function renderReader(container, bookId) {
     document.removeEventListener('keydown', onKey);
     resizeObserver?.disconnect();
     activeSheet?.close();
+    closeTranslatePopup();
     try { rendition?.destroy(); } catch { /* ignore */ }
     try { epub?.destroy(); } catch { /* ignore */ }
     if (currentCfi) updateBook(bookId, { lastCfi: currentCfi, progress: currentProgress, lastReadAt: Date.now() });
