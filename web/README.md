@@ -76,14 +76,15 @@ npm run catalog:validate -- public/catalog/v1/catalog.json
 ```bash
 cd web
 npm install
-npm run dev        # توسعه روی http://localhost:5173
+npm run dev        # توسعه روی http://localhost:5173 (فقط همین دستگاه)
+npm run dev:lan    # دسترسی از شبکه/کانتینر؛ نام میزبان‌ها را در VITE_ALLOWED_HOSTS بگذارید
 ```
 
 برای نسخهٔ نهایی (با Service Worker و قابلیت نصب):
 
 ```bash
 npm run build
-npm run preview    # http://localhost:4173
+npm run preview    # http://localhost:4173 (برای شبکه: npm run preview:lan)
 ```
 
 > در حالت `dev` سرویس‌ورکر فعال نیست؛ برای تست آفلاین و نصب، از `build` + `preview` استفاده کنید.
@@ -91,7 +92,7 @@ npm run preview    # http://localhost:4173
 ## 🧪 تست‌ها
 
 ```bash
-npm test           # تست‌های واحد: متن، FSRS، دیکشنری و پروتکل مخزن آنلاین
+npm test           # تست‌های واحد: متن، FSRS، دیکشنری، پروتکل مخزن آنلاین، پشتیبان، پایگاه داده و جلسهٔ مرور
 npm run build      # ساخت نسخهٔ production
 npm run preview    # در یک ترمینال دیگر
 npm run test:e2e   # تست مرورگر واقعی
