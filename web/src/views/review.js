@@ -83,7 +83,7 @@ export async function renderReview(container) {
             <div class="flashcard-front">
               <h2 dir="ltr">${escapeHtml(word.term)}</h2>
               <button class="icon-btn" id="review-speak" aria-label="تلفظ">${icon('volume', 22)}</button>
-              <span class="flashcard-hint">برای دیدن معنی لمس کنید 👆</span>
+              <span class="flashcard-hint">برای دیدن معنی لمس کنید</span>
             </div>
           `}
         </div>
@@ -171,7 +171,7 @@ export async function renderReview(container) {
       <div class="review-screen">
         <div class="review-summary">
           ${icon('sparkles', 56)}
-          <h2>مرور تمام شد! 🎉</h2>
+          <h2>مرور تمام شد!</h2>
           <p class="muted">${faDigits(seen.size)} واژه · ${faDigits(total)} پاسخ</p>
           <div class="summary-accuracy"><b>${faDigits(pct)}٪</b><span>یادآوری موفق</span></div>
           <div class="summary-counts">

@@ -54,10 +54,10 @@ export async function renderLeitner(container) {
           <button class="btn btn-ghost" id="add-manual">${icon('plus', 18)} افزودن دستی</button>
         </div>
         <div class="stat-grid">
-          <div class="stat stat-new"><b>${faDigits(stats.newCount)}</b><span>جدید 🌱</span></div>
-          <div class="stat stat-learning"><b>${faDigits(stats.learningCount)}</b><span>یادگیری 🌞</span></div>
-          <div class="stat stat-review"><b>${faDigits(stats.reviewCount)}</b><span>مرور 🔁</span></div>
-          <div class="stat stat-learned"><b>${faDigits(stats.learnedCount)}</b><span>آموخته 🏆</span></div>
+          <div class="stat stat-new"><b>${faDigits(stats.newCount)}</b><span>جدید</span></div>
+          <div class="stat stat-learning"><b>${faDigits(stats.learningCount)}</b><span>یادگیری</span></div>
+          <div class="stat stat-review"><b>${faDigits(stats.reviewCount)}</b><span>مرور</span></div>
+          <div class="stat stat-learned"><b>${faDigits(stats.learnedCount)}</b><span>آموخته</span></div>
         </div>
         <div class="due-banner ${stats.dueCount ? 'due-active' : ''}">
           <div>${icon('cards', 24)}<div><b>${stats.dueCount ? `${faDigits(stats.dueCount)} کارت آمادهٔ مرور` : 'مروری برای الان نیست'}</b><p class="muted small">${stats.total ? `مجموع ${faDigits(stats.total)} واژه` : 'واژه‌ها را از کتاب یا دیکشنری اضافه کنید'}</p></div></div>

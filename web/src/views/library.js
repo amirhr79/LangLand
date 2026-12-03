@@ -12,9 +12,9 @@ function progressHtml(p) {
   return `
     <section class="progress-card" aria-label="پیشرفت">
       <div class="progress-stats">
-        <div class="progress-stat"><b>${faDigits(p.learnedCount)}</b><span>واژهٔ آموخته 🏆</span></div>
-        <div class="progress-stat"><b>${faDigits(p.reviewsToday)}</b><span>مرورهای امروز 🔁</span></div>
-        <div class="progress-stat"><b>${faDigits(p.readingPercent)}٪</b><span>میزان مطالعه 📖</span></div>
+        <div class="progress-stat"><b>${faDigits(p.learnedCount)}</b><span>واژهٔ آموخته</span></div>
+        <div class="progress-stat"><b>${faDigits(p.reviewsToday)}</b><span>مرورهای امروز</span></div>
+        <div class="progress-stat"><b>${faDigits(p.readingPercent)}٪</b><span>میزان مطالعه</span></div>
       </div>
       <div class="next-step">
         ${icon('play', 20)}
