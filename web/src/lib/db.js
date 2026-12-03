@@ -1,4 +1,5 @@
 import { openDB } from 'idb';
+import { mergeWords, isSameCard } from './wordMerge.js';
 
 const DB_NAME = 'langland-web';
 const DB_VERSION = 1;
@@ -64,15 +65,29 @@ export async function updateBook(id, patch) {
 
 export async function deleteBook(id) {
   const db = await getDB();
-  const tx = db.transaction(['books', 'files', 'words'], 'readwrite');
+  const tx = db.transaction(['books', 'files', 'words', 'reviews'], 'readwrite');
   await tx.objectStore('books').delete(id);
   await tx.objectStore('files').delete(id);
   const words = tx.objectStore('words');
-  const idx = words.index('by_book');
-  let cursor = await idx.openCursor(IDBKeyRange.only(id));
-  while (cursor) {
-    await cursor.update({ ...cursor.value, bookId: 0 });
-    cursor = await cursor.continue();
+  const reviews = tx.objectStore('reviews');
+  // واژه‌های کتاب حفظ می‌شوند و به «بدون کتاب» (bookId=0) منتقل می‌شوند.
+  // اگر همان واژه از قبل بدون کتاب وجود داشته باشد، ایندکس یکتای by_book_key
+  // خطای ConstraintError می‌داد و کل حذف برگشت می‌خورد؛ حالا دو کارت ادغام می‌شوند.
+  const bookWords = await words.index('by_book').getAll(IDBKeyRange.only(id));
+  for (const word of bookWords) {
+    const orphan = await words.index('by_book_key').get([0, word.lookupKey]);
+    if (!orphan) {
+      await words.put({ ...word, bookId: 0 });
+      continue;
+    }
+    await words.put(mergeWords(orphan, word));
+    await words.delete(word.id);
+    // تاریخچهٔ مرور کارت حذف‌شده به کارت باقی‌مانده منتقل می‌شود
+    let cursor = await reviews.index('by_word').openCursor(IDBKeyRange.only(word.id));
+    while (cursor) {
+      await cursor.update({ ...cursor.value, wordId: orphan.id });
+      cursor = await cursor.continue();
+    }
   }
   await tx.done;
 }
@@ -135,6 +150,54 @@ export async function dueWords(now = Date.now()) {
   const db = await getDB();
   const words = await db.getAllFromIndex('words', 'by_due', IDBKeyRange.upperBound(now));
   return words.sort((a, b) => a.due - b.due || a.createdAt - b.createdAt);
+}
+
+/**
+ * ذخیرهٔ اتمیک نتیجهٔ مرور: کارت به‌روزشده و رکورد مرور در یک تراکنش.
+ */
+export async function recordReview(word, reviewLog) {
+  const db = await getDB();
+  const tx = db.transaction(['words', 'reviews'], 'readwrite');
+  await tx.objectStore('words').put({ ...word, bookId: word.bookId ?? 0 });
+  await tx.objectStore('reviews').add(reviewLog);
+  await tx.done;
+  return word;
+}
+
+/**
+ * وارد کردن دسته‌ای واژه‌ها در یک تراکنش (همه یا هیچ).
+ * کارت تکراری (همان فایل دوباره وارد شده) رد می‌شود؛ کارت متفاوت با همان
+ * کلید با کارت موجود ادغام می‌شود تا پیشرفت مرور از دست نرود.
+ */
+export async function importWords(records) {
+  const db = await getDB();
+  const tx = db.transaction('words', 'readwrite');
+  const store = tx.objectStore('words');
+  const byKey = store.index('by_book_key');
+  const result = { added: 0, merged: 0, skipped: 0 };
+  try {
+    for (const record of records) {
+      const rec = { ...record, bookId: record.bookId ?? 0 };
+      if (typeof rec.lookupKey !== 'string' || !rec.lookupKey) throw new Error('رکورد واژه نامعتبر است');
+      const existing = await byKey.get([rec.bookId, rec.lookupKey]);
+      if (!existing) {
+        await store.add(rec);
+        result.added++;
+      } else if (isSameCard(existing, rec)) {
+        result.skipped++;
+      } else {
+        await store.put(mergeWords(existing, rec));
+        result.merged++;
+      }
+    }
+  } catch (err) {
+    // خطای هم‌زمان (مثلاً کلید نامعتبر) تراکنش را خودکار لغو نمی‌کند؛ صریحاً لغو می‌شود
+    try { tx.abort(); } catch { /* already finished */ }
+    await tx.done.catch(() => {});
+    throw err;
+  }
+  await tx.done;
+  return result;
 }
 
 export async function addReview(review) {
