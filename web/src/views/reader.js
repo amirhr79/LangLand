@@ -94,8 +94,6 @@ export async function renderReader(container, bookId) {
       <div class="sel-toolbar" id="sel-toolbar" hidden dir="rtl">
         <button class="sel-btn sel-btn-primary" id="sel-translate">${icon('sparkles', 16)} ترجمه</button>
         <span class="sel-sep"></span>
-        <button class="sel-btn" id="sel-meaning">${icon('dictionary', 16)} معنی</button>
-        <span class="sel-sep"></span>
         <button class="sel-btn" id="sel-save">${icon('plus', 16)} ذخیره</button>
         <span class="sel-sep"></span>
         <button class="sel-btn" id="sel-copy">${icon('copy', 16)} کپی</button>
@@ -572,9 +570,6 @@ export async function renderReader(container, bookId) {
   container.querySelector('#sel-translate').addEventListener('click', () => {
     if (pendingSelection) openTranslatePopup(pendingSelection);
   });
-  container.querySelector('#sel-meaning').addEventListener('click', () => {
-    if (pendingSelection) openSelectionSheet(pendingSelection);
-  });
   container.querySelector('#sel-save').addEventListener('click', async () => {
     const sel = pendingSelection;
     if (!sel) return;
@@ -621,9 +616,9 @@ export async function renderReader(container, bookId) {
       if (event?.target?.closest?.('a')) return;
       const sel = contents?.window?.getSelection?.();
       if (sel && !sel.isCollapsed && sel.toString().trim()) return;
-      if (!toolbar.hidden) { hideToolbar(); return; }
       const hit = wordAtPoint(contents, event.clientX, event.clientY);
-      if (!hit) return;
+      if (!toolbar.hidden) hideToolbar();
+      if (!hit) return; // لمس جای خالی فقط نوار ابزار انتخاب را می‌بندد
       const key = normalizeTerm(hit.text);
       const saved = words.find((w) => w.lookupKey === key);
       if (saved) { openSavedWord(saved.id); return; }

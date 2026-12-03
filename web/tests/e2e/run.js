@@ -95,18 +95,38 @@ try {
     } catch { /* cross-origin frame */ }
   }
   check('selection shows floating copy/translate toolbar', toolbarShown);
-  check('selection toolbar offers translate, meaning, save and copy', await page.locator('#sel-translate').count() === 1 && await page.locator('#sel-meaning').count() === 1 && await page.locator('#sel-save').count() === 1 && await page.locator('#sel-copy').count() === 1);
-  check('translation sheet NOT auto-opened mid-selection', await page.locator('.dict-sheet-panel').count() === 0);
+  check('selection toolbar offers translate, save and copy without a redundant meaning button', await page.locator('#sel-translate').count() === 1 && await page.locator('#sel-save').count() === 1 && await page.locator('#sel-copy').count() === 1 && await page.locator('#sel-meaning').count() === 0);
+  check('translation sheet NOT auto-opened mid-selection', await page.locator('.dict-sheet-panel').count() === 0 && await page.locator('.tr-popup').count() === 0);
   await page.screenshot({ path: `${OUT}03-selection-toolbar.png` });
 
-  // tap "meaning" → dictionary sheet with structured meaning
+  // single tap on the word "visitor" → its meaning opens directly (no selection needed)
   let sheetOpened = false;
-  if (toolbarShown) {
-    await page.click('#sel-meaning');
-    await page.waitForSelector('.dict-sheet-panel', { timeout: 10000 }).catch(() => {});
-    sheetOpened = await page.locator('.dict-sheet-panel').count() > 0;
+  for (const frame of page.frames().filter((f) => f !== page.mainFrame())) {
+    try {
+      const tapped = await frame.evaluate(() => {
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) {
+          const idx = node.textContent.indexOf('visitor');
+          if (idx >= 0) {
+            window.getSelection().removeAllRanges();
+            const range = document.createRange();
+            range.setStart(node, idx); range.setEnd(node, idx + 1);
+            const rect = range.getBoundingClientRect();
+            document.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }));
+            return true;
+          }
+        }
+        return false;
+      });
+      if (tapped) {
+        await page.waitForTimeout(700);
+        sheetOpened = await page.locator('.dict-sheet-panel').count() > 0;
+        if (sheetOpened) break;
+      }
+    } catch { /* ignore */ }
   }
-  check('meaning button opens dictionary sheet', sheetOpened);
+  check('single tap on a word opens its meaning without selecting', sheetOpened);
   if (sheetOpened) {
     await page.screenshot({ path: `${OUT}03-dict-sheet.png` });
     check('Persian meaning shown for selection', await page.locator('.dict-sheet .sense-tr').count() > 0);
@@ -275,8 +295,8 @@ try {
   check('review-due card shows words ready for review', await page.locator('.review-due-card #review-due-btn').count() === 1);
   check('nav marks the current page for accessibility', await page.locator('.nav-btn[aria-current="page"]').count() === 1);
 
-  // Select a sourced idiom in a real EPUB and verify the reader sheet includes the approximate literal gloss.
-  let readerIdiomShown = false;
+  // Select a sourced idiom in a real EPUB: the translate popup shows its curated meaning; a word tap opens meaning.
+  let realBookTapShown = false;
   let idiomChipShown = false;
   try {
     await gotoHash('#/online', '.online-book-card');
@@ -320,50 +340,44 @@ try {
         const toolbar = document.getElementById('sel-toolbar');
         return toolbar && !toolbar.hidden;
       }, null, { timeout: 10000 });
-      await page.click('#sel-meaning');
-      await page.waitForFunction(() => document.querySelector('.dict-sheet-panel .idiom-details')?.textContent.includes('واژه‌به‌واژهٔ تقریبی'), null, { timeout: 10000 });
-      readerIdiomShown = await page.locator('.dict-sheet-panel .entry-term').textContent() === 'in the long run';
-
       // ترجمهٔ همان بخش: پاپ‌آپ ترجمه، اصطلاح شناخته‌شده را با معنی curated نشان می‌دهد
-      await page.click('.sheet-close').catch(() => {});
-      await page.waitForTimeout(350);
-      let reselected = false;
+      await page.click('#sel-translate');
+      await page.waitForSelector('#tr-popup', { timeout: 15000 });
+      await page.waitForSelector('#tr-fa', { timeout: 15000 }).catch(() => {});
+      idiomChipShown = ((await page.locator('#tr-popup .tr-idiom-chip').textContent().catch(() => '')) || '').includes('درازمدت');
+      await page.click('#tr-close').catch(() => {});
+      await page.waitForTimeout(300);
+      // یک لمس روی واژه در همان کتاب واقعی → معنی واژه بدون هیچ انتخابی
       for (const frame of page.frames().filter((f) => f !== page.mainFrame())) {
         try {
-          reselected = await frame.evaluate(() => {
+          const tapped = await frame.evaluate(() => {
             const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
             let node;
             while ((node = walker.nextNode())) {
-              const index = node.textContent.toLowerCase().indexOf('in the long run');
-              if (index < 0) continue;
-              const range = document.createRange();
-              range.setStart(node, index);
-              range.setEnd(node, index + 'in the long run'.length);
-              const selection = window.getSelection();
-              selection.removeAllRanges();
-              selection.addRange(range);
-              return true;
+              const idx = node.textContent.indexOf('long');
+              if (idx >= 0) {
+                window.getSelection().removeAllRanges();
+                const range = document.createRange();
+                range.setStart(node, idx); range.setEnd(node, idx + 4);
+                const rect = range.getBoundingClientRect();
+                document.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }));
+                return true;
+              }
             }
             return false;
           });
-          if (reselected) break;
+          if (tapped) {
+            await page.waitForTimeout(700);
+            realBookTapShown = await page.locator('.dict-sheet-panel').count() > 0;
+            if (realBookTapShown) break;
+          }
         } catch { /* try the next EPUB frame */ }
-      }
-      if (reselected) {
-        await page.waitForFunction(() => {
-          const toolbar = document.getElementById('sel-toolbar');
-          return toolbar && !toolbar.hidden;
-        }, null, { timeout: 10000 });
-        await page.click('#sel-translate');
-        await page.waitForSelector('#tr-popup', { timeout: 15000 });
-        await page.waitForSelector('#tr-fa', { timeout: 15000 }).catch(() => {});
-        idiomChipShown = ((await page.locator('#tr-popup .tr-idiom-chip').textContent().catch(() => '')) || '').includes('درازمدت');
       }
     }
   } catch (err) {
     console.log('READER IDIOM CHECK ERROR:', err.message);
   }
-  check('reader text selection shows idiomatic meaning and approximate literal gloss', readerIdiomShown);
+  check('word tap in a real book opens its meaning without selecting', realBookTapShown);
   check('translation popup surfaces known idioms with their curated meaning', idiomChipShown);
 
   // leitner + review
