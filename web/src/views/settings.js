@@ -102,8 +102,13 @@ export async function renderSettings(container) {
     const file = importInput.files?.[0];
     if (!file) return;
     try {
-      const count = await importBackup(await file.text());
-      toast(`${faDigits(count)} واژه بازیابی شد`);
+      const r = await importBackup(await file.text());
+      const parts = [`${faDigits(r.added)} واژهٔ تازه`];
+      if (r.merged) parts.push(`${faDigits(r.merged)} ادغام`);
+      if (r.skipped) parts.push(`${faDigits(r.skipped)} تکراری`);
+      if (r.rejected) parts.push(`${faDigits(r.rejected)} ردیف نامعتبر`);
+      if (r.reset) parts.push(`${faDigits(r.reset)} کارت با زمان‌بندی نامعتبر از نو`);
+      toast(`بازیابی شد: ${parts.join('، ')}`);
     } catch (err) {
       toast(err.message || 'خطا در بازیابی', 'error');
     }
