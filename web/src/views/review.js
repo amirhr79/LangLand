@@ -8,6 +8,7 @@ import { icon } from '../components/icons.js';
 import { toast, escapeHtml, emptyState, confirmDialog, isDialogOpen, isEditableTarget } from '../components/ui.js';
 import { openWordDetail } from '../components/wordDetail.js';
 import { findOtherBookExamples } from '../lib/bookExamples.js';
+import { mergeContexts } from '../lib/wordMerge.js';
 
 const STATE_META = {
   [State.New]: { label: 'جدید', cls: 'st-new' },
@@ -85,13 +86,18 @@ export async function renderReview(container) {
     const st = STATE_META[word.state] || STATE_META[State.New];
     const remaining = queue.length;
     const progress = answered + remaining ? Math.round((answered / (answered + remaining)) * 100) : 0;
-    const contextHtml = (word.sentence || word.bookTitle) ? `
+    const reviewContexts = mergeContexts(word.contexts || [], (!word.contexts?.length && (word.sentence || word.bookTitle || word.chapter)) ? [{
+      bookId: word.bookId ?? 0, bookTitle: word.bookTitle || '', chapter: word.chapter || '', sentence: word.sentence || '', cfi: word.cfi || null,
+    }] : []);
+    const contextHtml = reviewContexts.length ? `
       <div class="fc-context">
         <span class="fc-context-label">${icon('book', 13)} زمینهٔ واژه در متن</span>
-        ${word.sentence ? `<blockquote class="sentence fc-sentence" dir="ltr">${revealed ? escapeHtml(word.sentence) : clozeSentence(word.sentence, word.term)}</blockquote>` : ''}
-        ${word.bookTitle ? `<span class="flashcard-book fc-book">${icon('book', 13)} ${escapeHtml(word.bookTitle)}${word.chapter ? ` · ${escapeHtml(word.chapter)}` : ''}</span>` : ''}
+        ${reviewContexts.map((context) => `<article class="saved-context">
+          ${context.sentence ? `<blockquote class="sentence fc-sentence" dir="ltr">${revealed ? escapeHtml(context.sentence) : clozeSentence(context.sentence, word.term)}</blockquote>` : ''}
+          ${(context.bookTitle || context.chapter) ? `<span class="flashcard-book fc-book">${icon('book', 13)} ${escapeHtml(context.bookTitle || 'کتاب حذف‌شده یا نامشخص')}${context.chapter ? ` · ${escapeHtml(context.chapter)}` : ''}</span>` : ''}
+        </article>`).join('')}
       </div>` : '';
-    const examplesHtml = revealed ? '<section class="book-examples" id="book-examples" aria-live="polite"><b>در کتاب‌های دیگر</b><p class="muted small">در حال جست‌وجو در کتابخانه…</p></section>' : '';
+    const examplesHtml = revealed ? '<section class="book-examples" id="book-examples" aria-live="polite"><b>در کتاب‌های دیگر</b><p class="muted small">در حال جست‌وجوی محدود در EPUBهای واردشدهٔ دیگر…</p></section>' : '';
     container.innerHTML = `
       <div class="review-screen">
         <header class="review-top">
@@ -142,11 +148,12 @@ export async function renderReview(container) {
     container.querySelector('#review-speak')?.addEventListener('click', (e) => { e.stopPropagation(); if (!speak(word.term)) toast('تلفظ در دسترس نیست', 'error'); });
     if (revealed) {
       const examples = container.querySelector('#book-examples');
-      findOtherBookExamples(word.term, word.bookId).then((items) => {
+      const sourceBookIds = [...new Set([word.bookId, ...(word.contexts || []).map((context) => context.bookId)].filter((id) => id > 0))];
+      findOtherBookExamples(word.term, sourceBookIds).then((items) => {
         if (!examples?.isConnected) return;
-        examples.innerHTML = `<b>در کتاب‌های دیگر</b>${items.length
+        examples.innerHTML = `<b>در کتاب‌های دیگر</b><p class="muted small">جست‌وجو فقط در EPUBهای دیگرِ واردشدهٔ شماست (حداکثر ۸ کتاب، ۵۰ بخش آغازین و ۱۰۰٬۰۰۰ نویسه از هر کتاب)؛ کتاب مربوط به این کارت و کتاب نمونهٔ داخلی کنار گذاشته می‌شوند. حداکثر ۳ نمونه نشان داده می‌شود.</p>${items.length
           ? items.map((item) => `<article class="book-example"><span class="flashcard-book">${icon('book', 13)} ${escapeHtml(item.bookTitle)}${item.chapter ? ` · ${escapeHtml(item.chapter)}` : ''}</span><blockquote class="sentence" dir="ltr">${highlightTerm(item.sentence, word.term)}</blockquote></article>`).join('')
-          : '<p class="muted small">در بخش‌های بررسی‌شده از کتاب‌های دیگرِ کتابخانه‌ات نمونه‌ای پیدا نشد.</p>'}`;
+          : '<p class="muted small">در محدودهٔ بررسی‌شده (حداکثر ۸ EPUB دیگر، ۵۰ بخش آغازین و ۱۰۰٬۰۰۰ نویسه از هرکدام) نمونه‌ای پیدا نشد؛ ممکن است واژه در بخش‌های بررسی‌نشده باشد.</p>'}`;
       }).catch(() => {
         if (examples?.isConnected) examples.innerHTML = '<b>در کتاب‌های دیگر</b><p class="muted small">جست‌وجو کامل نشد؛ می‌توانی بعداً دوباره مرور کنی.</p>';
       });

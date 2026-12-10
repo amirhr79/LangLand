@@ -256,7 +256,7 @@ try {
     await page.click('#sel-translate');
     await page.waitForSelector('.modal-overlay', { timeout: 15000 }).catch(() => {});
     const consentText = await page.locator('.modal-body').textContent().catch(() => '');
-    check('first translation asks informed consent naming services and selected-only data', consentText.includes('Google Translate') && consentText.includes('فقط همین عبارت/جمله'));
+    check('first translation asks informed consent naming providers, exact selection and later requests', consentText.includes('Google Translate') && consentText.includes('MyMemory') && consentText.includes('تمام متن انگلیسی‌ای که همین حالا انتخاب کرده‌اید') && consentText.includes('درخواست‌های ترجمهٔ آنلاین بعدی'));
     check('no external request occurs before consent', externalTranslationCalls === 0 && externalMyMemoryCalls === 0);
     await page.getByRole('button', { name: 'اجازه می‌دهم' }).click();
     await page.waitForSelector('#tr-retry', { timeout: 15000 }).catch(() => {});
@@ -391,9 +391,34 @@ try {
   await page.waitForTimeout(600);
   check('rating advances review session', true);
 
+  await gotoHash('#/library', '.book-card');
+  const firstBookId = await page.locator('.book-card').first().getAttribute('data-id');
+  const firstBookCard = page.locator(`.book-card[data-id="${firstBookId}"]`);
+  await firstBookCard.locator('[data-level-settings]').click();
+  await page.selectOption('#book-cefr-choice', 'manual');
+  await page.selectOption('#book-cefr-manual', 'A2');
+  await page.getByRole('button', { name: 'ذخیره', exact: true }).click();
+  check('manual CEFR reading label can be saved per book', (await firstBookCard.locator('.difficulty-manual').textContent()).includes('A2'));
+  await firstBookCard.locator('.difficulty-manual').click();
+  check('CEFR detail panel distinguishes the book estimate from user level and official ratings', await page.locator('.modal').textContent().then((text) => text.includes('سطح پیشنهادی برای خواندن') && text.includes('نه سطح رسمی ناشر')));
+  await page.getByRole('button', { name: 'تغییر نمایش یا سطح شخصی' }).click();
+  await page.selectOption('#book-cefr-choice', 'hidden');
+  await page.getByRole('button', { name: 'ذخیره', exact: true }).click();
+  const hiddenLabel = await page.waitForFunction((id) => {
+    const card = document.querySelector(`.book-card[data-id="${id}"]`);
+    return !!card && !card.querySelector('.book-cefr-summary');
+  }, firstBookId).then(() => true).catch(() => false);
+  check('per-book CEFR label can be hidden without affecting book access', hiddenLabel);
+  await firstBookCard.locator('[data-level-settings]').click();
+  await page.selectOption('#book-cefr-choice', 'auto');
+  await page.getByRole('button', { name: 'ذخیره', exact: true }).click();
+
   // settings: backup status + import-preview promise + install/offline clarity
   await gotoHash('#/settings', '.settings-page');
   check('settings show last-backup status before any export', (await page.locator('#backup-status').textContent()).includes('هنوز پشتیبانی'));
+  check('reader CEFR comparison preference is available and non-blocking', await page.locator('#set-target-cefr').count() === 1 && (await page.locator('.settings-page').textContent()).includes('دسترسی یا شروع مطالعه را محدود نمی‌کند'));
+  await page.selectOption('#set-target-cefr', 'B1');
+  check('reader CEFR preference can be selected', await page.locator('#set-target-cefr').inputValue() === 'B1');
   check('install card keeps data-on-device note and Chrome install guide', await page.locator('.local-note').count() > 0 && (await page.locator('.install-guide').textContent()).includes('Chrome'));
   check('backup import promises a change summary before applying', (await page.locator('.settings-page').textContent()).includes('خلاصهٔ تغییرات'));
   check('settings explain optional online translation and consent', (await page.locator('.settings-page').textContent()).includes('Google Translate') && await page.locator('#set-translation-consent').count() === 1);

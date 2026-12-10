@@ -1,11 +1,11 @@
-import { listBooks, getBookFile, deleteBook, addBook, listWords, listReviews } from '../lib/db.js';
+import { listBooks, getBookFile, deleteBook, addBook, listWords, listReviews, updateBook } from '../lib/db.js';
 import { importEpubFile } from '../lib/epub.js';
 import { importSampleBook } from '../lib/sample.js';
-import { estimateAndStoreDifficulty } from '../lib/epubDifficulty.js';
+import { estimateAndStoreDifficulty, isCefrAnalysisCurrent, compareCefrLevel, CEFR_LEVELS } from '../lib/epubDifficulty.js';
 import { store, navigate } from '../lib/store.js';
 import { computeProgress } from '../lib/progress.js';
 import { icon } from '../components/icons.js';
-import { toast, confirmDialog, escapeHtml } from '../components/ui.js';
+import { toast, confirmDialog, escapeHtml, openModal } from '../components/ui.js';
 import { renderQuickStart } from '../components/quickStart.js';
 import { faDigits } from '../lib/text.js';
 
@@ -75,20 +75,42 @@ function matchesBookFilter(book, filter) {
   return true;
 }
 
+const inFlightEstimates = new Map();
+const cefrChoiceModes = ['auto', 'manual', 'hidden'];
+const cefrChoiceLabels = { auto: 'نمایش تخمین خودکار', manual: 'نمایش سطحی که خودم انتخاب می‌کنم', hidden: 'سطح نمایش داده نشود' };
+
+function percent(value) { return faDigits(Math.round((Number(value) || 0) * 100)); }
+function cefrOptionList(selected = '') {
+  return CEFR_LEVELS.map((level) => `<option value="${level.code}" ${level.code === selected ? 'selected' : ''}>${level.code} — ${escapeHtml(level.title)}</option>`).join('');
+}
+
 export async function renderLibrary(container) {
   const coverUrls = [];
   let disposed = false;
   let bookFilter = 'all';
-  const estimating = new Set();
   function estimateInBackground(id, blob) {
-    if (!blob || estimating.has(id)) return;
-    estimating.add(id);
-    estimateAndStoreDifficulty(id, blob).then(() => { if (!disposed) draw(); }).finally(() => estimating.delete(id));
+    if (!blob) return;
+    if (inFlightEstimates.has(id)) {
+      inFlightEstimates.get(id).then(() => { if (!disposed) draw(); });
+      return;
+    }
+    const job = updateBook(id, { cefrEstimateStatus: 'pending' })
+      .then(() => estimateAndStoreDifficulty(id, blob))
+      .catch(() => null)
+      .finally(() => inFlightEstimates.delete(id));
+    inFlightEstimates.set(id, job);
+    job.then(() => { if (!disposed) draw(); });
   }
 
   async function draw() {
     const books = await listBooks();
     if (disposed) return;
+    // One-time analysis for legacy/newly imported EPUBs only; a saved version prevents rescanning on later opens.
+    books.forEach((book) => {
+      if (!isCefrAnalysisCurrent(book) && !inFlightEstimates.has(book.id)) {
+        getBookFile(book.id).then((file) => estimateInBackground(book.id, file?.epub)).catch(() => {});
+      }
+    });
     const words = await listWords();
     const reviews = await listReviews();
     const progress = computeProgress({ words, reviews, books });
@@ -116,6 +138,16 @@ export async function renderLibrary(container) {
         cover = `<div class="book-cover book-cover-fallback">${icon('book', 36)}</div>`;
       }
       const pct = Math.round((book.progress || 0) * 100);
+      const choice = cefrChoiceModes.includes(book.cefrLevelChoice) ? book.cefrLevelChoice : 'auto';
+      const manualLevel = CEFR_LEVELS.some((level) => level.code === book.manualCefrLevel) ? book.manualCefrLevel : null;
+      const estimate = book.readingLevelEstimate;
+      const recommendation = estimate?.recommendation;
+      const compare = recommendation && choice === 'auto' ? compareCefrLevel(recommendation, store.settings.targetCefrLevel) : null;
+      const levelMarkup = choice === 'hidden' ? '' : choice === 'manual'
+        ? (manualLevel ? `<button type="button" class="difficulty-badge difficulty-manual" data-level-details="${book.id}" aria-label="سطح انتخابی شما ${manualLevel}؛ نمایش جزئیات تخمین">سطح انتخابی: ${manualLevel}</button>` : '<span class="book-difficulty muted">سطح دستی هنوز انتخاب نشده است.</span>')
+        : estimate?.recommendation ? `<button type="button" class="difficulty-badge difficulty-estimate" data-level-details="${book.id}" aria-label="جزئیات سطح پیشنهادی برای خواندن ${escapeHtml(estimate.recommendation.label)}">${escapeHtml(estimate.recommendation.label)}</button>`
+          : book.cefrEstimateStatus === 'insufficient' ? '<span class="book-difficulty muted">اطلاعات کافی برای تخمین سطح نداریم.</span>'
+            : '<span class="book-difficulty muted">در حال تخمین نمونهٔ کتاب…</span>';
       return `
         <article class="book-card" data-id="${book.id}" tabindex="0" role="button" aria-label="${escapeHtml(book.title)}">
           ${cover}
@@ -123,11 +155,12 @@ export async function renderLibrary(container) {
             <h3 class="book-title" dir="auto">${escapeHtml(book.title)}</h3>
             <p class="book-author" dir="auto">${escapeHtml(book.author || 'نویسنده نامشخص')}</p>
             ${bookWords.length ? `<p class="book-word-count">${faDigits(bookWords.length)} واژهٔ ذخیره‌شده${reviewedBookWords ? ` · ${faDigits(reviewedBookWords)} مرورشده` : ''}</p>` : ''}
-            ${book.difficultyStatus === 'ready' && book.difficultyEstimate ? `<p class="book-difficulty" title="تخمین از حداکثر ۲۴۰ واژهٔ یکتای نمونه؛ نسبت واژه‌های خارج از دیکشنری و واژه‌های ذخیره‌شده. رتبه‌بندی علمی نیست.">تخمین دشواری: ${faDigits(Math.round(book.difficultyEstimate.ratio * 100))}٪ واژهٔ نمونه نامطمئن</p>` : book.difficultyStatus === 'insufficient' ? '<p class="book-difficulty muted">اطلاعات کافی برای تخمین نیست</p>' : book.difficultyStatus === 'pending' ? '<p class="book-difficulty muted">در حال تخمین محدود…</p>' : ''}
+            ${choice === 'hidden' ? '' : `<div class="book-cefr-summary">${levelMarkup}${compare?.far ? '<span class="cefr-level-hint">ممکن است برای سطح انتخابی شما چالش‌برانگیز باشد؛ شروع مطالعه آزاد است.</span>' : ''}</div>`}
             <div class="book-progress"><div class="book-progress-bar" style="width:${pct}%"></div></div>
             <span class="book-progress-label">${faDigits(pct)}٪ خوانده شده</span>
             <div class="book-actions">
-              <button class="icon-btn book-delete-btn" data-delete="${book.id}" aria-label="حذف کتاب «${escapeHtml(book.title)}»">${icon('trash', 17)}</button>
+              <button type="button" class="icon-btn book-level-btn" data-level-settings="${book.id}" aria-label="تنظیم سطح پیشنهادی کتاب «${escapeHtml(book.title)}»">${icon('settings', 17)}</button>
+              <button type="button" class="icon-btn book-delete-btn" data-delete="${book.id}" aria-label="حذف کتاب «${escapeHtml(book.title)}»">${icon('trash', 17)}</button>
             </div>
           </div>
         </article>`;
@@ -176,7 +209,7 @@ export async function renderLibrary(container) {
           ${progress.dueCount > 0 ? reviewDueHtml(progress.dueCount) : ''}
         </div>
         ${progressHtml(progress)}
-        <details class="estimate-help"><summary>تخمین دشواری کتاب یعنی چه؟</summary><p>پس از واردکردن، از حداکثر ۲۴۰ واژهٔ یکتا در چند بخش آغازین نمونه‌گیری می‌شود. درصد، سهم واژه‌هایی است که در دیکشنری آفلاین و واژه‌های ذخیره‌شدهٔ شما پیدا نشده‌اند؛ این فقط تخمین ساده است، نه سطح علمی. کتاب کوتاه یا متن خراب می‌تواند نتیجهٔ ناکافی بدهد.</p></details>
+        <details class="estimate-help"><summary>سطح پیشنهادی برای خواندن بر چه اساسی است؟</summary><p>این برچسب، تخمینی از متن نمونهٔ همین EPUB است؛ نه آزمون توانایی شما و نه سطح رسمی ناشر. نمونه از حداکثر ۸ بخشِ پراکنده در طول کتاب برداشته می‌شود. در نبود فهرست واژگان CEFR با مجوز مناسب و کالیبراسیون معتبر، برنامه از چند جانشین تقریبی استفاده می‌کند: پیدا/پیدانشدن واژه در دیکشنری آفلاین (۵۰٪ وزن)، طول جمله (۲۵٪)، نشانه‌های جملهٔ پیچیده (۱۵٪) و اصطلاح‌های شناخته‌شده (۱۰٪). برچسب‌های حدود A1 تا C2 استاندارد CEFR نیستند و نباید معادل آستانهٔ رسمی دانسته شوند. اطمینان فقط به تعداد و پراکندگی بخش‌ها و هم‌سویی نشانه‌ها مربوط است، نه تضمین دقت CEFR. اگر نمونه کافی نباشد، سطح حدس زده نمی‌شود. تخمین در پس‌زمینه انجام می‌شود؛ خواندن یا دسترسی به کتاب را مسدود نمی‌کند.</p></details>
         <div class="drop-zone" id="drop-zone">
           ${icon('upload', 28)}
           <p>فایل EPUB را اینجا رها کنید، یا <button class="link-btn" id="sample-btn">کتاب نمونه را اضافه کنید</button></p>
@@ -238,8 +271,22 @@ export async function renderLibrary(container) {
 
     container.querySelectorAll('.book-card').forEach((card) => {
       const open = () => navigate(`#/reader/${card.dataset.id}`);
-      card.addEventListener('click', (e) => { if (!e.target.closest('[data-delete]')) open(); });
-      card.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(); });
+      card.addEventListener('click', (e) => { if (!e.target.closest('[data-delete],[data-level-settings],[data-level-details]')) open(); });
+      card.addEventListener('keydown', (e) => { if (e.target === card && e.key === 'Enter') open(); });
+    });
+    container.querySelectorAll('[data-level-details]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const book = books.find((item) => item.id === Number(btn.dataset.levelDetails));
+        if (book) openCefrDetails(book);
+      });
+    });
+    container.querySelectorAll('[data-level-settings]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const book = books.find((item) => item.id === Number(btn.dataset.levelSettings));
+        if (book) openBookLevelSettings(book);
+      });
     });
     container.querySelectorAll('[data-delete]').forEach((btn) => {
       btn.addEventListener('click', async (e) => {
@@ -250,6 +297,84 @@ export async function renderLibrary(container) {
         if (ok) { await deleteBook(id); toast('کتاب حذف شد'); draw(); }
       });
     });
+  }
+
+  function openCefrDetails(book) {
+    const estimate = book.readingLevelEstimate;
+    const recommendation = estimate?.recommendation;
+    const levels = recommendation ? CEFR_LEVELS.filter((level) => {
+      const start = CEFR_LEVELS.findIndex((item) => item.code === recommendation.startLevel);
+      const end = CEFR_LEVELS.findIndex((item) => item.code === recommendation.endLevel);
+      const index = CEFR_LEVELS.findIndex((item) => item.code === level.code);
+      return index >= start && index <= end;
+    }) : [];
+    const comparison = recommendation ? compareCefrLevel(recommendation, store.settings.targetCefrLevel) : null;
+    const signals = estimate?.signals;
+    const body = document.createElement('div');
+    body.className = 'cefr-details';
+    body.innerHTML = `
+      <p class="cefr-book-name" dir="auto">${escapeHtml(book.title)}</p>
+      ${recommendation ? `
+        <div class="cefr-recommendation"><b>${escapeHtml(recommendation.label)}</b><p>${levels.map((level) => `<span><b>${level.code} — ${escapeHtml(level.title)}:</b> ${escapeHtml(level.description)}</span>`).join('<br>')}</p></div>
+        <p><b>چرا؟</b> ${escapeHtml(estimate.reason || 'چند نشانهٔ واژگانی و جمله‌ای از نمونه بررسی شد.')}</p>
+        <section class="cefr-confidence"><b>اطمینان از نمونه: ${escapeHtml(estimate.confidence?.label || 'کم')}</b><p>${escapeHtml(estimate.confidence?.reason || 'نمونه محدود است.')}</p><small>این میزان فقط پایداری و گستردگی نمونه را می‌گوید، نه دقت علمیِ برچسب CEFR.</small></section>
+        ${signals ? `<section><h4>نشانه‌های بررسی‌شده</h4><ul>
+          <li>${faDigits(signals.sampleSections)} بخش از ${faDigits(signals.totalSpineSections)} بخشِ متن نمونه‌گیری شد؛ ${faDigits(signals.sampleTokens)} واژه و ${faDigits(signals.sampleSentences)} جمله.</li>
+          <li>میانگین پوشش واژگانِ بخش‌های نمونه در دیکشنری آفلاین ${percent(signals.dictionaryCoverage)}٪ بود؛ حداکثر ${faDigits(signals.analyzedUniqueWords)} واژهٔ یکتای پرتکرار (پوشش تحلیل ${percent(signals.analyzedTokenShare)}٪ از توکن‌های نمونه) بررسی شد. این فقط جانشین تقریبی است، نه فهرست سطح‌بندی‌شدهٔ CEFR.</li>
+          <li>میانگین طول جمله: ${faDigits(Number(signals.averageSentenceWords || 0).toFixed(1))} واژه؛ ${percent(signals.longSentenceShare)}٪ جمله‌ها بلند بودند.</li>
+          <li>${percent(signals.complexSentenceShare)}٪ جمله‌ها نشانهٔ پیوندهای پیچیده داشتند؛ ${faDigits(signals.knownIdiomSentences)} جملهٔ دارای اصطلاح شناخته‌شده دیده شد.</li>
+        </ul></section>` : ''}
+        <section><h4>سبک متن (جدا از سطح واژگان)</h4><ul>${(estimate.styleNotes || []).map((note) => `<li>${escapeHtml(note)}</li>`).join('')}</ul></section>
+        ${comparison ? `<p class="cefr-user-comparison ${comparison.far ? 'is-challenge' : ''}">${escapeHtml(comparison.message)}</p>` : ''}
+      ` : '<p class="notice notice-warn">اطلاعات کافی برای تخمین سطح نداریم. کتاب همچنان قابل‌خواندن است.</p>'}
+      <p class="muted small">عنوان این پنل «سطح پیشنهادی برای خواندن» است: تخمینی از نمونه‌های پراکندهٔ همین EPUB، نه آزمون سطح شما و نه سطح رسمی ناشر. دادهٔ فعلی برنامه فهرست واژگان CEFR با مجوز و کالیبراسیون معتبر ندارد؛ از پوشش دیکشنری آفلاین (وزن داخلی ۵۰٪)، طول جمله (۲۵٪)، پیوندهای پیچیده (۱۵٪) و اصطلاح‌های شناخته‌شده (۱۰٪) به‌عنوان نشانه‌های تقریبی استفاده می‌شود. تبدیل این نشانه‌ها به حدود/بازهٔ CEFR کالیبره نشده و هیچ‌کدام آستانهٔ رسمی نیستند. ممکن است نمونه مقدمه، ژانر یا سبک کل کتاب را نمایندگی نکند.</p>`;
+    openModal({
+      title: 'سطح پیشنهادی برای خواندن',
+      body,
+      wide: true,
+      actions: [
+        { label: 'تغییر نمایش یا سطح شخصی', variant: 'btn-ghost', onClick: (close) => { close(); openBookLevelSettings(book); } },
+        { label: 'بستن', variant: 'btn-primary' },
+      ],
+    });
+  }
+
+  function openBookLevelSettings(book) {
+    const mode = cefrChoiceModes.includes(book.cefrLevelChoice) ? book.cefrLevelChoice : 'auto';
+    const manualLevel = CEFR_LEVELS.some((level) => level.code === book.manualCefrLevel) ? book.manualCefrLevel : 'B1';
+    const body = document.createElement('div');
+    body.innerHTML = `
+      <p>این تنظیم فقط نحوهٔ نمایش برچسب همین کتاب را تغییر می‌دهد؛ با سطح خودکار اشتباه گرفته نمی‌شود.</p>
+      <label>نمایش سطح
+        <select id="book-cefr-choice">${cefrChoiceModes.map((choice) => `<option value="${choice}" ${mode === choice ? 'selected' : ''}>${cefrChoiceLabels[choice]}</option>`).join('')}</select>
+      </label>
+      <label id="manual-cefr-wrap">سطحی که خودتان برای این کتاب انتخاب می‌کنید
+        <select id="book-cefr-manual">${cefrOptionList(manualLevel)}</select>
+      </label>
+      <p class="muted small">«خودکار» برچسب تخمینی برنامه را نشان می‌دهد؛ «دستی» انتخاب شما را نشان می‌دهد؛ «پنهان» برچسب را از کارت کتاب برمی‌دارد. این مقدار در پشتیبان ثبت می‌شود.</p>`;
+    const modal = openModal({
+      title: `تنظیم سطح کتاب: ${book.title}`,
+      body,
+      actions: [
+        { label: 'انصراف', variant: 'btn-ghost' },
+        { label: 'ذخیره', variant: 'btn-primary', onClick: async (close) => {
+          const choice = modal.body.querySelector('#book-cefr-choice').value;
+          const level = modal.body.querySelector('#book-cefr-manual').value;
+          if (!cefrChoiceModes.includes(choice) || !CEFR_LEVELS.some((item) => item.code === level)) return;
+          try {
+            await updateBook(book.id, { cefrLevelChoice: choice, manualCefrLevel: level });
+            close();
+            toast('تنظیم سطح کتاب ذخیره شد');
+            if (!disposed) await draw();
+          } catch {
+            toast('ذخیرهٔ تنظیم سطح ممکن نشد', 'error');
+          }
+        } },
+      ],
+    });
+    const updateManualVisibility = () => { modal.body.querySelector('#manual-cefr-wrap').hidden = modal.body.querySelector('#book-cefr-choice').value !== 'manual'; };
+    modal.body.querySelector('#book-cefr-choice').addEventListener('change', updateManualVisibility);
+    updateManualVisibility();
   }
 
   // خطاهای EPUB کنار همان محل ورود نشان داده می‌شوند.

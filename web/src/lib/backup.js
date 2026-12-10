@@ -1,16 +1,28 @@
-import { listWords, listBooks, importWords, loadSettings, setSetting } from './db.js';
+import { listWords, listBooks, importWords, loadSettings, setSetting, updateBook } from './db.js';
 import { normalizeTerm } from './text.js';
 import { State } from './fsrs.js';
+import { mergeContexts } from './wordMerge.js';
 
 export async function exportBackup() {
   const words = await listWords();
   const books = await listBooks();
   const settings = await loadSettings();
   const titles = new Map(books.map((b) => [b.id, b.title]));
+  const fileNames = new Map(books.map((b) => [b.id, b.fileName || '']));
   const data = {
     app: 'langland',
     version: 2,
-    preferences: { dailyReviewGoal: settings.dailyReviewGoal },
+    preferences: {
+      dailyReviewGoal: settings.dailyReviewGoal,
+      targetCefrLevel: settings.targetCefrLevel || 'unset',
+      bookLevelPreferences: books.filter((book) => ['manual', 'hidden'].includes(book.cefrLevelChoice)).map((book) => ({
+        title: book.title || '',
+        fileName: book.fileName || '',
+        fileSize: Number(book.fileSize) || 0,
+        choice: book.cefrLevelChoice,
+        manualLevel: book.cefrLevelChoice === 'manual' ? book.manualCefrLevel || '' : '',
+      })),
+    },
     exportedAt: new Date().toISOString(),
     words: words.map((w) => ({
       term: w.term,
@@ -20,6 +32,7 @@ export async function exportBackup() {
       chapter: w.chapter || null,
       contexts: Array.isArray(w.contexts) ? w.contexts.slice(-20).map((context) => ({
         bookTitle: context.bookTitle || null,
+        bookFileName: context.bookFileName || fileNames.get(context.bookId) || null,
         chapter: context.chapter || null,
         sentence: context.sentence || '',
         cfi: context.cfi || null,
@@ -71,6 +84,23 @@ function text(v) {
   return typeof v === 'string' ? v.slice(0, MAX_TEXT) : '';
 }
 
+const CEFR_CODES = new Set(['A1', 'A2', 'B1', 'B2', 'C1', 'C2']);
+function validatedBookLevelPreferences(value) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(-500).filter((item) => item && typeof item === 'object'
+    && ['manual', 'hidden'].includes(item.choice)
+    && typeof item.title === 'string' && item.title.trim()
+    && typeof item.fileName === 'string'
+    && (item.choice !== 'manual' || CEFR_CODES.has(item.manualLevel)))
+    .map((item) => ({
+      title: item.title.slice(0, 1000),
+      fileName: item.fileName.slice(0, 1000),
+      fileSize: Number.isFinite(Number(item.fileSize)) && Number(item.fileSize) >= 0 ? Number(item.fileSize) : 0,
+      choice: item.choice,
+      manualLevel: item.choice === 'manual' ? item.manualLevel : '',
+    }));
+}
+
 // خلاصهٔ تغییراتِ بازیابی پیش از اعمال — خالص و بدون دسترسی به دیتابیس.
 // خروجی: { ok:false, error } یا { ok:true, total, addCount, skipCount, withMeaning, withSentence, withBook, sampleTerms, exportedAt }
 export function previewImportData(jsonStr, { words: existingWords = [], books: existingBooks = [] } = {}) {
@@ -107,7 +137,9 @@ export function previewImportData(jsonStr, { words: existingWords = [], books: e
   }
   const rawGoal = Number(data.preferences?.dailyReviewGoal);
   const dailyReviewGoal = [0, 5, 10, 20, 30].includes(rawGoal) ? rawGoal : null;
-  return { ok: true, total: data.words.length, addCount, skipCount, withMeaning, withSentence, withBook, sampleTerms, dailyReviewGoal, exportedAt: data.exportedAt ?? null };
+  const targetCefrLevel = ['unset', ...CEFR_CODES].includes(data.preferences?.targetCefrLevel) ? data.preferences.targetCefrLevel : null;
+  const bookLevelPreferenceCount = validatedBookLevelPreferences(data.preferences?.bookLevelPreferences).length;
+  return { ok: true, total: data.words.length, addCount, skipCount, withMeaning, withSentence, withBook, sampleTerms, dailyReviewGoal, targetCefrLevel, bookLevelPreferenceCount, exportedAt: data.exportedAt ?? null };
 }
 
 /**
@@ -161,10 +193,12 @@ export function parseBackup(jsonStr, books = [], now = Date.now()) {
       meaning: text(item.meaning),
       sentence: text(item.sentence),
       chapter: text(item.chapter),
-      contexts: Array.isArray(item.contexts) && item.contexts.length
+      contexts: mergeContexts(Array.isArray(item.contexts) && item.contexts.length
         ? item.contexts.slice(-20).filter((context) => context && typeof context === 'object').map((context) => ({
-          bookId: books.find((candidate) => candidate.title === context.bookTitle)?.id ?? 0,
+          bookId: books.find((candidate) => context.bookFileName && candidate.fileName === context.bookFileName)?.id
+            ?? books.find((candidate) => candidate.title === context.bookTitle)?.id ?? 0,
           bookTitle: text(context.bookTitle),
+          bookFileName: text(context.bookFileName),
           chapter: text(context.chapter),
           sentence: text(context.sentence),
           cfi: typeof context.cfi === 'string' ? context.cfi.slice(0, MAX_TEXT) : null,
@@ -172,7 +206,7 @@ export function parseBackup(jsonStr, books = [], now = Date.now()) {
         : (item.sentence || item.bookTitle ? [{
           bookId, bookTitle: text(item.bookTitle), chapter: text(item.chapter), sentence: text(item.sentence),
           cfi: typeof item.cfi === 'string' ? item.cfi.slice(0, MAX_TEXT) : null,
-        }] : []),
+        }] : [])),
       cfi: typeof item.cfi === 'string' ? item.cfi : null,
       createdAt,
       elapsedDays: 0,
@@ -215,7 +249,11 @@ export function parseBackup(jsonStr, books = [], now = Date.now()) {
     }
   }
   const rawGoal = Number(data.preferences?.dailyReviewGoal);
-  const preferences = { dailyReviewGoal: [0, 5, 10, 20, 30].includes(rawGoal) ? rawGoal : null };
+  const preferences = {
+    dailyReviewGoal: [0, 5, 10, 20, 30].includes(rawGoal) ? rawGoal : null,
+    targetCefrLevel: ['unset', ...CEFR_CODES].includes(data.preferences?.targetCefrLevel) ? data.preferences.targetCefrLevel : null,
+    bookLevelPreferences: validatedBookLevelPreferences(data.preferences?.bookLevelPreferences),
+  };
   return { records, rejected, reset, preferences };
 }
 
@@ -229,6 +267,16 @@ export async function importBackup(jsonStr) {
   const result = await importWords(records);
   // رضایت ترجمه به‌صورت محلی و آگاهانه مدیریت می‌شود و از فایل دیگری منتقل نمی‌شود.
   if (preferences.dailyReviewGoal != null) await setSetting('dailyReviewGoal', preferences.dailyReviewGoal);
+  if (preferences.targetCefrLevel != null) await setSetting('targetCefrLevel', preferences.targetCefrLevel);
+  for (const preference of preferences.bookLevelPreferences) {
+    const sameFile = preference.fileName ? books.filter((book) => book.title === preference.title
+      && book.fileName === preference.fileName && (!preference.fileSize || Number(book.fileSize) === preference.fileSize)) : [];
+    const byTitle = sameFile.length ? sameFile : books.filter((book) => book.title === preference.title
+      && (!preference.fileSize || Number(book.fileSize) === preference.fileSize));
+    if (byTitle.length === 1) {
+      await updateBook(byTitle[0].id, { cefrLevelChoice: preference.choice, manualCefrLevel: preference.manualLevel });
+    }
+  }
   return { ...result, rejected, reset };
 }
 

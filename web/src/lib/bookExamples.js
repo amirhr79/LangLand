@@ -58,13 +58,24 @@ async function searchOneBook(book, term) {
     let source;
     try { source = await file.async('text'); } catch { continue; }
     const doc = new DOMParser().parseFromString(source, 'text/html');
-    const text = (doc.body?.innerText || doc.body?.textContent || '').replace(/\s+/g, ' ').trim();
-    chars += text.length;
-    const match = matcher.exec(text);
+    doc.querySelectorAll('script,style,nav,header,footer,aside,form,[role="doc-toc"]').forEach((node) => node.remove());
+    doc.querySelectorAll('*').forEach((node) => {
+      const labels = `${node.id || ''} ${typeof node.className === 'string' ? node.className : ''} ${node.getAttribute('epub:type') || ''}`;
+      if (/(^|[\s_-])(toc|contents|titlepage|title-page|copyright|colophon|frontmatter|front-matter)([\s_-]|$)/i.test(labels)) node.remove();
+    });
+    const text = (doc.body?.innerText || doc.body?.textContent || '').split(/[\r\n]+/)
+      .map((line) => line.replace(/\s+/g, ' ').trim())
+      .filter((line) => line && !/^(contents|table of contents|copyright|all rights reserved|isbn(?:[-: ]|$)|published by|publisher:|printed in |cover design|www\.)/i.test(line))
+      .join(' ').replace(/\s+/g, ' ').trim();
+    const remainingChars = MAX_CHARS_PER_BOOK - chars;
+    let boundedText = text.slice(0, remainingChars);
+    if (text.length > remainingChars) boundedText = boundedText.slice(0, Math.max(0, boundedText.lastIndexOf(' ')));
+    chars += boundedText.length;
+    const match = matcher.exec(boundedText);
     if (match) {
-      const sentence = sentenceAround(text, match.index, match[0]);
+      const sentence = sentenceAround(boundedText, match.index, match[0]);
       if (sentence) {
-        const location = item.getAttribute('href')?.split('#')[0]?.split('/').pop()?.replace(/\\.(xhtml|html?)$/i, '') || `بخش ${i + 1}`;
+        const location = item.getAttribute('href')?.split('#')[0]?.split('/').pop()?.replace(/\.(xhtml|html?)$/i, '') || `بخش ${i + 1}`;
         found.push({ bookTitle: book.title, chapter: location, sentence });
       }
     }
@@ -77,11 +88,16 @@ async function searchOneBook(book, term) {
 export async function findOtherBookExamples(term, currentBookId) {
   const normalized = String(term || '').trim().toLowerCase();
   if (!normalized) return [];
-  const cacheKey = `${currentBookId}:${normalized}`;
+  const excludedIds = new Set((Array.isArray(currentBookId) ? currentBookId : [currentBookId]).filter((id) => id != null && id !== 0));
+  const excludedKey = [...excludedIds].sort((a, b) => a - b).join(',');
+  const candidates = (await listBooks()).filter((book) => !excludedIds.has(book.id) && !book.bundledSample
+    && !(book.fileName === 'The_Lantern_in_the_Forest.epub' && book.title === 'The Lantern in the Forest')).slice(0, MAX_BOOKS);
+  const libraryKey = candidates.map((book) => `${book.id}:${book.fileName || ''}:${book.fileSize || 0}:${book.addedAt || 0}`).join('|');
+  const cacheKey = `${excludedKey}:${libraryKey}:${normalized}`;
   if (cache.has(cacheKey)) return cache.get(cacheKey);
   if (cache.size >= MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value);
   const task = (async () => {
-    const books = (await listBooks()).filter((book) => book.id !== currentBookId).slice(0, MAX_BOOKS);
+    const books = candidates;
     const results = [];
     for (const book of books) {
       try { results.push(...await searchOneBook(book, term)); } catch { /* یک EPUB خراب نباید جلسه را مختل کند */ }

@@ -10,6 +10,7 @@ import { openSheet, openModal, toast, escapeHtml, confirmDialog, isDialogOpen, i
 import { openWordDetail } from '../components/wordDetail.js';
 import { sensesHtml, entryHeadHtml, idiomDetailsHtml, bindSenseExpanders, meaningHtml } from '../components/senses.js';
 import { WORD_CLASS, unwrapWords, wrapRanges, logicalText, toTextBoundaries } from '../lib/wordWrap.js';
+import { mergeContexts } from '../lib/wordMerge.js';
 
 const THEMES = {
   light: { bg: '#FFFFFF', fg: '#1A1A1A' },
@@ -360,10 +361,8 @@ export async function renderReader(container, bookId) {
     const existing = await findWordForUser(key) || localExisting;
     if (existing) {
       // کارت یکتا می‌ماند؛ زمینهٔ تازهٔ همین کتاب، در صورت وجود، جایگزین/تکمیل می‌شود.
-      const occurrence = { bookId, bookTitle: book.title, chapter: chapterLabel.textContent || '', sentence: sentence || '', cfi: cfi || null };
-      const contexts = [...(existing.contexts || []), occurrence]
-        .filter((item, index, all) => all.findIndex((other) => other.cfi === item.cfi && other.sentence === item.sentence && other.chapter === item.chapter) === index)
-        .slice(-20);
+      const occurrence = { bookId, bookTitle: book.title, bookFileName: book.fileName || '', chapter: chapterLabel.textContent || '', sentence: sentence || '', cfi: cfi || null };
+      const contexts = mergeContexts(existing.contexts || [], [occurrence]);
       const refreshed = {
         ...existing,
         meaning: existing.meaning || meaningOverride || '',
@@ -392,7 +391,7 @@ export async function renderReader(container, bookId) {
     const word = await addWord({
       bookId, term: text, lookupKey: key, meaning, sentence, bookTitle: book.title,
       chapter: chapterLabel.textContent || '', cfi,
-      contexts: [{ bookId, bookTitle: book.title, chapter: chapterLabel.textContent || '', sentence: sentence || '', cfi: cfi || null }],
+      contexts: [{ bookId, bookTitle: book.title, bookFileName: book.fileName || '', chapter: chapterLabel.textContent || '', sentence: sentence || '', cfi: cfi || null }],
       createdAt: now, state: 0, step: 0, stability: null, difficulty: null,
       due: now, lastReview: null, reps: 0, lapses: 0, elapsedDays: 0, scheduledDays: 0,
     });
@@ -431,11 +430,15 @@ export async function renderReader(container, bookId) {
       const localExisting = await findWord(bookId, key);
       const existing = await findWordForUser(key) || localExisting;
       const meaning = lookup.entries.map((e) => e.meaning).filter(Boolean).join('، ');
-      const contextAlreadySaved = existing && ((existing.bookId === bookId && existing.sentence === sentence)
-        || (existing.contexts || []).some((context) => context.bookId === bookId && context.sentence === sentence));
+      const selectedChapter = chapterLabel.textContent || '';
+      const contextAlreadySaved = existing && ((existing.bookId === bookId && existing.sentence === sentence
+        && (existing.chapter || '') === selectedChapter && (existing.cfi || null) === (cfi || null))
+        || (existing.contexts || []).some((context) => context.bookId === bookId && context.sentence === sentence
+          && (context.chapter || '') === selectedChapter && (context.cfi || null) === (cfi || null)));
       const entriesHtml = lookup.entries.map((e) => `<div class="dict-entry">${entryHeadHtml(e)}${sensesHtml(e.senses)}${idiomDetailsHtml(e)}</div>`).join('');
       body.innerHTML = `
         <div class="dict-sheet-term" dir="ltr">${escapeHtml(text)}</div>
+        <p class="muted small saved-color-note">در متن کتاب، بنفش‌شدن خودِ واژه یعنی آن واژه در لایتنر ذخیره شده است؛ این رنگ وضعیتِ ذخیره را نشان می‌دهد.</p>
         ${lookup.entries.length ? entriesHtml : `<div class="notice notice-warn">${icon('info', 18)}<span>معنی پیدا نشد.</span></div>`}
         ${lookup.notFound.length ? `<div class="chips not-found">${lookup.notFound.map((w) => `<span class="chip chip-muted" dir="ltr">${escapeHtml(w)}</span>`).join('')}</div>` : ''}
         ${sentence ? `<blockquote class="sentence" dir="ltr">${escapeHtml(sentence)}</blockquote>` : ''}
@@ -496,7 +499,7 @@ export async function renderReader(container, bookId) {
       let allowed = false;
       openModal({
         title: 'اجازهٔ ترجمهٔ آنلاین',
-        body: `<div class="translation-consent"><p>برای ترجمهٔ این انتخاب، متن انگلیسیِ انتخاب‌شده (فقط همین عبارت/جمله، نه کل کتاب) ممکن است به <b>Google Translate</b> و در صورت خطا به <b>MyMemory</b> فرستاده شود. ابتدا مدل زبانی محلی مرورگر امتحان می‌شود و متن آن از دستگاه خارج نمی‌شود.</p><p class="muted small">با ردکردن، دیکشنری آفلاین و ذخیره/مرور واژه همچنان کار می‌کنند. این انتخاب را بعداً از تنظیمات تغییر می‌دهید.</p></div>`,
+        body: `<div class="translation-consent"><p>برای این درخواست، ابتدا مدل محلیِ مرورگر امتحان می‌شود. اگر در دسترس نباشد و اجازه دهید، <b>تمام متن انگلیسی‌ای که همین حالا انتخاب کرده‌اید</b> برای ترجمه به Google Translate فرستاده می‌شود؛ اگر آن سرویس پاسخ ندهد، ممکن است همان متن به MyMemory فرستاده شود. متن انتخاب‌شده از جمله یا کتاب کامل کوچک‌تر/بزرگ‌تر نمی‌شود و به سرویس ترجمهٔ بیرونی فرستاده می‌شود؛ شرکت‌های مقصد می‌توانند آن را دریافت و طبق سیاست‌های خود پردازش کنند. زبان‌لند بر مشاهده یا نگهداری آن نزد این سرویس‌ها کنترلی ندارد.</p><p>با انتخاب «اجازه می‌دهم»، اجازه برای همین انتخاب و درخواست‌های ترجمهٔ آنلاین بعدی ذخیره می‌شود تا دوباره نپرسیم؛ می‌توانید هر زمان از تنظیمات لغوش کنید. رضایت فقط روی همین دستگاه ذخیره می‌شود و در پشتیبان وارد نمی‌شود.</p><p class="muted small">این اجازه جدا از دیکشنری آفلاین است: جست‌وجوی معنی، ذخیرهٔ واژه و مرور کارت‌ها محلی می‌مانند و نیازی به این اجازه ندارند.</p></div>`,
         actions: [
           { label: 'فقط قابلیت‌های محلی', variant: 'btn-ghost', onClick: async (close) => { await updateSetting('externalTranslationConsent', 'no'); allowed = false; close(); } },
           { label: 'اجازه می‌دهم', variant: 'btn-primary', onClick: async (close) => { await updateSetting('externalTranslationConsent', 'yes'); allowed = true; close(); } },
@@ -597,10 +600,19 @@ export async function renderReader(container, bookId) {
     activeSheet?.close();
     const body = document.createElement('div');
     body.className = 'dict-sheet';
+    const savedContexts = mergeContexts(word.contexts || [], (!word.contexts?.length && (word.sentence || word.bookTitle || word.chapter)) ? [{
+      bookId: word.bookId ?? 0, bookTitle: word.bookTitle || '', chapter: word.chapter || '', sentence: word.sentence || '', cfi: word.cfi || null,
+    }] : []);
+    const contextsHtml = savedContexts.length ? `<section class="saved-contexts" aria-label="زمینه‌های ذخیره‌شده"><h4>زمینه‌های ذخیره‌شده</h4>${savedContexts.map((context) => `
+      <article class="saved-context">
+        <p class="muted small">${escapeHtml(context.bookTitle || 'کتاب حذف‌شده یا نامشخص')}${context.chapter ? ` · ${escapeHtml(context.chapter)}` : ''}</p>
+        ${context.sentence ? `<blockquote class="sentence" dir="ltr">${escapeHtml(context.sentence)}</blockquote>` : ''}
+      </article>`).join('')}</section>` : '';
     body.innerHTML = `
       <div class="dict-sheet-term" dir="ltr">${escapeHtml(word.term)}</div>
+      <p class="muted small saved-color-note">بنفش‌شدن واژه در متن، نشانگر ذخیره‌شدن همان واژه در لایتنر است؛ وضعیت ذخیره با برچسب متنی هم مشخص می‌شود.</p>
       ${meaningHtml(word.meaning)}
-      ${word.sentence ? `<blockquote class="sentence" dir="ltr">${escapeHtml(word.sentence)}</blockquote>` : ''}
+      ${contextsHtml}
       <div class="btn-row dict-sheet-actions">
         <button class="icon-btn" id="saved-speak" aria-label="تلفظ">${icon('volume', 20)}</button>
         <button class="btn btn-ghost" id="saved-edit">${icon('edit', 18)} ویرایش</button>

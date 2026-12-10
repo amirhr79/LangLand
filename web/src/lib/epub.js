@@ -118,7 +118,7 @@ export async function parseEpub(file) {
   return { title, author: creator, coverBlob };
 }
 
-export async function importEpubFile(file, addBook) {
+export async function importEpubFile(file, addBook, metadata = {}) {
   if (!/\.epub$/i.test(file.name) && file.type !== 'application/epub+zip') {
     throw new Error('فقط فایل‌های EPUB پشتیبانی می‌شوند.');
   }
@@ -137,6 +137,10 @@ export async function importEpubFile(file, addBook) {
       locations: '',
       difficultyStatus: 'pending',
       difficultyEstimate: null,
+      cefrEstimateStatus: 'pending',
+      cefrAnalysisVersion: null,
+      readingLevelEstimate: null,
+      ...metadata,
     },
     file,
     coverBlob,

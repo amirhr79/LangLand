@@ -2,6 +2,7 @@ import { store, updateSetting, navigate } from '../lib/store.js';
 import { exportBackup, importBackup, downloadJson, previewImportData } from '../lib/backup.js';
 import { listWords, listBooks, loadSettings } from '../lib/db.js';
 import { ttsAvailable } from '../lib/tts.js';
+import { CEFR_LEVELS } from '../lib/epubDifficulty.js';
 import { faDigits, formatInterval } from '../lib/text.js';
 import { icon } from '../components/icons.js';
 import { toast, openModal, escapeHtml } from '../components/ui.js';
@@ -25,6 +26,8 @@ function confirmImport(summary) {
       </ul>
       <p class="muted small">${faDigits(summary.withMeaning)} واژه با معنی · ${faDigits(summary.withSentence)} واژه با جملهٔ زمینه · ${faDigits(summary.withBook)} واژه از کتاب</p>
       ${summary.dailyReviewGoal != null ? `<p class="muted small">هدف مرور روزانهٔ فایل: ${summary.dailyReviewGoal ? faDigits(summary.dailyReviewGoal) + ' کارت' : 'خاموش'} (رضایت ترجمه به این دستگاه منتقل نمی‌شود).</p>` : ''}
+      ${summary.targetCefrLevel != null ? `<p class="muted small">سطح انتخابی برای مقایسه: ${summary.targetCefrLevel === 'unset' ? 'بدون مقایسه' : summary.targetCefrLevel}</p>` : ''}
+      ${summary.bookLevelPreferenceCount ? `<p class="muted small">تنظیم دستی/پنهان‌سازی سطح برای ${faDigits(summary.bookLevelPreferenceCount)} کتاب در پشتیبان ثبت شده است؛ برای EPUBهای موجود با شناسهٔ فایل/عنوان منطبق اعمال می‌شود.</p>` : ''}
       ${summary.sampleTerms.length ? `<p class="muted small">نمونهٔ واژه‌ها: <b dir="ltr">${summary.sampleTerms.map(escapeHtml).join('، ')}</b></p>` : ''}
       <p class="muted small">هیچ داده‌ای حذف نمی‌شود؛ فقط موارد جدید افزوده می‌شوند.</p>`;
     openModal({
@@ -72,6 +75,17 @@ export async function renderSettings(container) {
       </section>
 
       <section class="settings-card">
+        <h3>${icon('book', 18)} سطح فعلی زبان برای مقایسه</h3>
+        <label>سطحی که خودتان برای انگلیسی انتخاب می‌کنید
+          <select id="set-target-cefr">
+            <option value="unset" ${s.targetCefrLevel === 'unset' ? 'selected' : ''}>مقایسه نکن</option>
+            ${CEFR_LEVELS.map((level) => `<option value="${level.code}" ${s.targetCefrLevel === level.code ? 'selected' : ''}>${level.code} — ${escapeHtml(level.title)}</option>`).join('')}
+          </select>
+        </label>
+        <p class="muted small">این سطح فقط برای پیام راهنمای مقایسه با برآورد کتاب است؛ آزمون تعیین سطح نیست و دسترسی یا شروع مطالعه را محدود نمی‌کند. سطح کتاب نیز تخمینی از متن است، نه سطح رسمی ناشر.</p>
+      </section>
+
+      <section class="settings-card">
         <h3>${icon('cards', 18)} لایتنر (FSRS)</h3>
         <label class="range-label">نرخ یادآوری هدف: <b id="retention-val">${faDigits(Math.round(s.desiredRetention * 100))}٪</b>
           <input type="range" id="set-retention" min="0.80" max="0.97" step="0.01" value="${s.desiredRetention}" />
@@ -116,7 +130,7 @@ export async function renderSettings(container) {
 
       <section class="settings-card">
         <h3>${icon('sparkles', 18)} ترجمهٔ آنلاین و حریم خصوصی</h3>
-        <p class="muted small">معنی‌های دیکشنری آریانپور روی همین دستگاه جست‌وجو می‌شوند. برای ترجمهٔ جمله، ابتدا مدل محلی مرورگر امتحان می‌شود؛ اگر آماده نباشد، با اجازهٔ شما فقط متن انتخاب‌شده (نه کتاب کامل) به Google Translate و در صورت نیاز MyMemory فرستاده می‌شود. هیچ کلید API استفاده نمی‌شود.</p>
+        <p class="muted small">دیکشنری آریانپور روی همین دستگاه جست‌وجو می‌شود و از ترجمهٔ جمله جداست. ترجمه ابتدا مدل محلی مرورگر را امتحان می‌کند؛ اگر آماده نباشد و اجازه داده باشید، تمام متن انتخاب‌شده برای Google Translate و در صورت بی‌پاسخ‌ماندن آن، احتمالاً برای MyMemory فرستاده می‌شود. سرویس مقصد می‌تواند متن را دریافت و طبق سیاست‌های خود پردازش کند؛ زبان‌لند بر مشاهده یا نگهداری آن نزد سرویس بیرونی کنترلی ندارد. این انتخاب روی همین دستگاه ذخیره می‌شود و در پشتیبان نیست.</p>
         <label>اجازهٔ ارسال متن انتخاب‌شده برای ترجمهٔ آنلاین
           <select id="set-translation-consent">
             <option value="unset" ${s.externalTranslationConsent === 'unset' ? 'selected' : ''}>هنوز تصمیم نگرفته‌ام</option>
@@ -165,6 +179,7 @@ export async function renderSettings(container) {
   bindRange('#set-rate', 'speechRate', '#rate-val', (v) => faDigits(Number(v).toFixed(2)));
   container.querySelector('#set-theme').addEventListener('change', (e) => updateSetting('readerTheme', e.target.value));
   container.querySelector('#set-flow').addEventListener('change', (e) => updateSetting('readerFlow', e.target.value));
+  container.querySelector('#set-target-cefr').addEventListener('change', (e) => updateSetting('targetCefrLevel', e.target.value));
   container.querySelector('#set-tts').addEventListener('change', (e) => updateSetting('ttsEnabled', e.target.checked));
   container.querySelector('#set-daily-goal').addEventListener('change', (e) => updateSetting('dailyReviewGoal', Number(e.target.value)));
   container.querySelector('#set-translation-consent').addEventListener('change', (e) => updateSetting('externalTranslationConsent', e.target.value));
@@ -191,6 +206,7 @@ export async function renderSettings(container) {
       const r = await importBackup(text);
       store.settings = await loadSettings();
       container.querySelector('#set-daily-goal').value = String(store.settings.dailyReviewGoal);
+      container.querySelector('#set-target-cefr').value = store.settings.targetCefrLevel;
       const parts = [`${faDigits(r.added)} واژهٔ تازه`];
       if (r.merged) parts.push(`${faDigits(r.merged)} ادغام`);
       if (r.skipped) parts.push(`${faDigits(r.skipped)} تکراری`);
