@@ -213,7 +213,7 @@ export async function renderLibrary(container) {
           ${progress.dueCount > 0 ? reviewDueHtml(progress.dueCount) : ''}
         </div>
         ${progressHtml(progress)}
-        <details class="estimate-help"><summary>سطح پیشنهادی برای خواندن بر چه اساسی است؟</summary><p>این برچسب، تخمینی از متن نمونهٔ همین EPUB است؛ نه آزمون توانایی شما و نه سطح رسمی ناشر. نمونه از حداکثر ۸ بخشِ پراکنده در طول کتاب برداشته می‌شود. در نبود فهرست واژگان CEFR با مجوز مناسب و کالیبراسیون معتبر، برنامه از چند جانشین تقریبی استفاده می‌کند: پیدا/پیدانشدن واژه در دیکشنری آفلاین (۵۰٪ وزن)، طول جمله (۲۵٪)، نشانه‌های جملهٔ پیچیده (۱۵٪) و اصطلاح‌های شناخته‌شده (۱۰٪). برچسب‌های حدود A1 تا C2 استاندارد CEFR نیستند و نباید معادل آستانهٔ رسمی دانسته شوند. اطمینان فقط به تعداد و پراکندگی بخش‌ها و هم‌سویی نشانه‌ها مربوط است، نه تضمین دقت CEFR. اگر نمونه کافی نباشد، سطح حدس زده نمی‌شود. ${CEFR_LABEL_EXPLANATION} تخمین در پس‌زمینه انجام می‌شود؛ خواندن یا دسترسی به کتاب را مسدود نمی‌کند.</p></details>
+        <details class="estimate-help"><summary>سطح پیشنهادی برای خواندن بر چه اساسی است؟</summary><p>این برچسب، تخمینی از متن نمونهٔ همین EPUB است؛ نه آزمون توانایی شما و نه سطح رسمی ناشر. نمونه از حداکثر ۸ بخشِ پراکنده در طول کتاب برداشته می‌شود. در نبود فهرست CEFR با مجوز و کالیبراسیون معتبر، برنامه از رتبه‌بندی محلیِ ۵۰۰۰ واژهٔ پرکاربرد انگلیسی برای نشانهٔ واژگانی (۵۰٪ وزن) و از طول جمله (۲۵٪)، پیوندهای پیچیده (۱۵٪) و اصطلاح‌های شناخته‌شده (۱۰٪) استفاده می‌کند. دیکشنری آفلاین فقط برای اصطلاح‌ها و یادداشت واژه‌های پیدا‌نشده به‌کار می‌رود، نه امتیاز واژگانی. برچسب‌های حدود A1 تا C2 استاندارد CEFR نیستند و نباید معادل آستانهٔ رسمی دانسته شوند. اطمینان فقط به تعداد و پراکندگی بخش‌ها و هم‌سویی نشانه‌ها مربوط است، نه تضمین دقت CEFR. اگر نمونه کافی نباشد، سطح حدس زده نمی‌شود. ${CEFR_LABEL_EXPLANATION} تخمین در پس‌زمینه انجام می‌شود؛ خواندن یا دسترسی به کتاب را مسدود نمی‌کند.</p></details>
         <div class="drop-zone" id="drop-zone">
           ${icon('upload', 28)}
           <p>فایل EPUB را اینجا رها کنید، یا <button class="link-btn" id="sample-btn">کتاب نمونه را اضافه کنید</button></p>
@@ -318,9 +318,7 @@ export async function renderLibrary(container) {
     }) : [];
     const comparison = recommendation ? compareCefrLevel(recommendation, store.settings.targetCefrLevel) : null;
     const signals = estimate?.signals;
-    const dictionaryCoverageLabel = signals?.dictionaryCoverage == null
-      ? 'در این بخش واژهٔ نمونه‌شده‌ای برای بررسی پوشش دیکشنری در دسترس نبود'
-      : `از توکن‌های واژه‌های نمونه‌شده در لایه‌های بسامد، ${percent(signals.dictionaryCoverage)}٪ در دیکشنری آفلاین پیدا شد`;
+    const frequencySignal = signals?.frequency;
     const friendly = cefrFriendlyLabel(recommendation);
     const startLevel = recommendation?.startLevel || '';
     const endLevel = recommendation?.endLevel || startLevel;
@@ -337,14 +335,15 @@ export async function renderLibrary(container) {
         <section class="cefr-confidence"><b>کفایت نمونه برای این تخمین: ${escapeHtml(estimate.confidence?.label || 'نمونهٔ ناکافی')}</b><p>${escapeHtml(estimate.confidence?.reason || 'نمونه محدود است.')}</p><small>این میزان فقط پایداری و گستردگی نمونه را می‌گوید، نه دقت علمیِ برچسب CEFR.</small></section>
         ${signals ? `<section><h4>نشانه‌های بررسی‌شده</h4><ul>
           <li>${faDigits(signals.sampleSections)} بخش از ${faDigits(signals.totalSpineSections)} بخشِ متن نمونه‌گیری شد؛ ${faDigits(signals.sampleTokens)} واژه و ${faDigits(signals.sampleSentences)} جمله.</li>
-          <li>${dictionaryCoverageLabel}؛ ${faDigits(signals.analyzedUniqueWords)} واژهٔ یکتا بررسی شد (این واژه‌ها ${percent(signals.analyzedTokenShare)}٪ از توکن‌های نمونه را پوشش می‌دهند). این فقط جانشین تقریبی است، نه فهرست سطح‌بندی‌شدهٔ CEFR.</li>
+          ${frequencySignal ? `<li>سهم واژه‌های پرکاربرد: ${percent(frequencySignal.top2000Share)}٪ از توکن‌ها در ۲۰۰۰ واژهٔ پرکاربرد بودند؛ ${percent(frequencySignal.from2000To5000Share)}٪ در رتبه‌های ۲۰۰۰ تا ۵۰۰۰ و ${percent(frequencySignal.beyond5000Share)}٪ بیرون از ۵۰۰۰ واژه قرار داشتند. سهم رتبه‌های ۱۰۰۰ تا ۲۰۰۰ (${percent(frequencySignal.from1000To2000Share)}٪) در شاخص داخلی وزن جداگانه دارد.</li>` : ''}
+          <li>از ${faDigits(signals.analyzedUniqueWords)} واژهٔ یکتای بررسی‌شده، ${faDigits(signals.dictionaryMissingWords)} واژه در دیکشنری آفلاین نبودند؛ این فقط یادداشت جانبی است و در امتیاز واژگانی وزن ندارد. پوشش بررسی واژگان یکتا: ${percent(signals.analyzedUniqueWordShare)}٪.</li>
           <li>میانگین طول جمله: ${faDigits(Number(signals.averageSentenceWords || 0).toFixed(1))} واژه؛ ${percent(signals.longSentenceShare)}٪ جمله‌ها بلند بودند.</li>
           <li>${percent(signals.complexSentenceShare)}٪ جمله‌ها نشانهٔ پیوندهای پیچیده داشتند؛ ${faDigits(signals.knownIdiomSentences)} جملهٔ دارای اصطلاح شناخته‌شده دیده شد.</li>
-        </ul></section>` : ''}
+        </ul></section>${frequencySignal ? '' : '<p class="muted small">فهرست بسامد بارگذاری نشد؛ بخش سهم واژه‌های پرکاربرد نمایش داده نمی‌شود.</p>'}` : ''}
         <section><h4>سبک متن (جدا از سطح واژگان)</h4><ul>${(estimate.styleNotes || []).map((note) => `<li>${escapeHtml(note)}</li>`).join('')}</ul></section>
         ${comparison ? `<p class="cefr-user-comparison ${comparison.far ? 'is-challenge' : ''}">${escapeHtml(comparison.message)}</p>` : ''}
       ` : '<p class="notice notice-warn">اطلاعات کافی برای تخمین سطح نداریم. کتاب همچنان قابل‌خواندن است.</p>'}
-      <p class="muted small">عنوان این پنل «سطح پیشنهادی برای خواندن» است: تخمینی از نمونه‌های پراکندهٔ همین EPUB، نه آزمون سطح شما و نه سطح رسمی ناشر. دادهٔ فعلی برنامه فهرست واژگان CEFR با مجوز و کالیبراسیون معتبر ندارد؛ از پوشش دیکشنری آفلاین (وزن داخلی ۵۰٪)، طول جمله (۲۵٪)، پیوندهای پیچیده (۱۵٪) و اصطلاح‌های شناخته‌شده (۱۰٪) به‌عنوان نشانه‌های تقریبی استفاده می‌شود. تبدیل این نشانه‌ها به حدود/بازهٔ CEFR کالیبره نشده و هیچ‌کدام آستانهٔ رسمی نیستند. ${CEFR_LABEL_EXPLANATION} ممکن است نمونه مقدمه، ژانر یا سبک کل کتاب را نمایندگی نکند.</p>`;
+      <p class="muted small">عنوان این پنل «سطح پیشنهادی برای خواندن» است: تخمینی از نمونه‌های پراکندهٔ همین EPUB، نه آزمون سطح شما و نه سطح رسمی ناشر. دادهٔ فعلی برنامه فهرست CEFR با مجوز و کالیبراسیون معتبر ندارد؛ نشانهٔ واژگانی از رتبه‌بندی محلی ۵۰۰۰ واژهٔ پرکاربرد (وزن داخلی ۵۰٪) ساخته می‌شود و طول جمله (۲۵٪)، پیوندهای پیچیده (۱۵٪) و اصطلاح‌های شناخته‌شده (۱۰٪) نیز سهم دارند. دیکشنری آفلاین فقط برای تشخیص اصطلاح و یادداشت واژه‌های پیدا‌نشده است. تبدیل این نشانه‌ها به حدود/بازهٔ CEFR کالیبره نشده و هیچ‌کدام آستانهٔ رسمی نیستند. ${CEFR_LABEL_EXPLANATION} ممکن است نمونه مقدمه، ژانر یا سبک کل کتاب را نمایندگی نکند.</p>`;
     openModal({
       title: 'سطح پیشنهادی برای خواندن',
       body,

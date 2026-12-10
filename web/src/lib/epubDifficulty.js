@@ -3,10 +3,12 @@
 // official CEFR rating or as a measure of the reader's own proficiency.
 import JSZip from 'jszip';
 import { dictionaryLookup, waitDictionaryReady } from './dictionary.js';
-import { getBook, listWords, updateBook } from './db.js';
+import { getBook, updateBook } from './db.js';
 import { normalizeTerm } from './text.js';
 
-const ANALYSIS_VERSION = 1;
+const ANALYSIS_VERSION = 2;
+const FREQUENCY_ASSET_URL = new URL('../../../assets/english-frequency.json', import.meta.url);
+let frequencyLexiconPromise;
 const MAX_SAMPLE_SECTIONS = 8;
 const MAX_HTML_BYTES = 320_000;
 const MAX_CHARS_PER_SECTION = 6_000;
@@ -42,6 +44,109 @@ const CLAUSE_MARKERS = /\b(?:although|because|while|whereas|unless|if|when|which
 const ARCHAIC_MARKERS = /\b(?:thou|thee|thy|thine|hath|hast|doth|dost|wherefore|whence|ere|ye|methinks|nay)\b/gi;
 const CONTRACTION_MARKERS = /\b[a-z]+['’](?:t|re|ve|ll|d|m)\b/gi;
 const LEVEL_INDEX = new Map(CEFR_LEVELS.map((level, index) => [level.code, index]));
+const IRREGULAR_FREQUENCY_LEMMAS = {
+  am: 'be', are: 'be', is: 'be', was: 'be', were: 'be', been: 'be', being: 'be',
+  has: 'have', had: 'have', does: 'do', did: 'do', done: 'do', goes: 'go', went: 'go', gone: 'go',
+  got: 'get', gotten: 'get', saw: 'see', seen: 'see', wrote: 'write', written: 'write', took: 'take', taken: 'take',
+  gave: 'give', given: 'give', made: 'make', knew: 'know', known: 'know', thought: 'think', bought: 'buy', brought: 'bring',
+  found: 'find', felt: 'feel', left: 'leave', kept: 'keep', held: 'hold', told: 'tell', said: 'say', paid: 'pay',
+  stood: 'stand', understood: 'understand', men: 'man', women: 'woman', children: 'child', people: 'person',
+  mice: 'mouse', teeth: 'tooth', feet: 'foot', better: 'good', best: 'good', worse: 'bad', worst: 'bad',
+  "don't": 'do', "doesn't": 'do', "didn't": 'do', "can't": 'can', cannot: 'can', "won't": 'will',
+  "isn't": 'be', "aren't": 'be', "wasn't": 'be', "weren't": 'be', "i'm": 'i', "you're": 'you',
+  "we're": 'we', "they're": 'they', "it's": 'it', "he's": 'he', "she's": 'she',
+};
+const KEEP_FREQUENCY_FORMS = new Set(['news', 'series', 'species', 'business', 'address', 'unless', 'always', 'perhaps']);
+let frequencyRankMapPromise;
+
+async function loadFrequencyRankMap() {
+  if (!frequencyRankMapPromise) {
+    frequencyRankMapPromise = fetch(FREQUENCY_ASSET_URL)
+      .then((response) => { if (!response.ok) throw new Error('frequency asset unavailable'); return response.json(); })
+      .then((asset) => {
+        if (!Array.isArray(asset?.words) || asset.words.length !== 5_000) throw new Error('invalid frequency asset');
+        return new Map(asset.words.map((word, index) => [word, index]));
+      })
+      .catch(() => null);
+  }
+  return frequencyRankMapPromise;
+}
+
+function frequencyLemmaCandidates(word) {
+  const candidates = [];
+  if (IRREGULAR_FREQUENCY_LEMMAS[word]) candidates.push(IRREGULAR_FREQUENCY_LEMMAS[word]);
+  if (KEEP_FREQUENCY_FORMS.has(word) || word.length < 4) return candidates;
+  if (word.endsWith('ies') && word.length > 4) candidates.push(`${word.slice(0, -3)}y`);
+  if (word.endsWith('ves')) candidates.push(`${word.slice(0, -3)}f`, `${word.slice(0, -3)}fe`);
+  if (word.endsWith('ing') && word.length > 5) {
+    const stem = word.slice(0, -3);
+    candidates.push(stem);
+    if (stem.length > 2 && stem.at(-1) === stem.at(-2)) candidates.push(stem.slice(0, -1));
+    candidates.push(`${stem}e`);
+  }
+  if (word.endsWith('ied') && word.length > 4) candidates.push(`${word.slice(0, -3)}y`);
+  if (word.endsWith('ed') && word.length > 4) {
+    const stem = word.slice(0, -2);
+    candidates.push(stem);
+    if (stem.length > 2 && stem.at(-1) === stem.at(-2)) candidates.push(stem.slice(0, -1));
+    candidates.push(`${stem}e`);
+  }
+  if (word.endsWith('est') && word.length > 5) {
+    const stem = word.slice(0, -3);
+    candidates.push(stem);
+    if (stem.length > 2 && stem.at(-1) === stem.at(-2)) candidates.push(stem.slice(0, -1));
+    candidates.push(`${stem}e`);
+  }
+  if (word.endsWith('er') && word.length > 4) {
+    const stem = word.slice(0, -2);
+    candidates.push(stem);
+    if (stem.length > 2 && stem.at(-1) === stem.at(-2)) candidates.push(stem.slice(0, -1));
+    candidates.push(`${stem}e`);
+  }
+  if (word.endsWith('es') && word.length > 4) candidates.push(word.slice(0, -2), word.slice(0, -1));
+  else if (word.endsWith('s') && word.length > 3 && !/(?:ss|us|is)$/.test(word)) candidates.push(word.slice(0, -1));
+  return candidates;
+}
+
+function rankFrequencyToken(token, frequencyRanks) {
+  const word = String(token).toLowerCase().replaceAll('’', "'");
+  const exact = frequencyRanks.get(word);
+  if (exact !== undefined) return exact;
+  for (const lemma of frequencyLemmaCandidates(word)) {
+    const rank = frequencyRanks.get(lemma);
+    if (rank !== undefined) return rank;
+  }
+  return null;
+}
+
+function frequencyStatsForTokens(tokens, frequencyRanks) {
+  if (!frequencyRanks) return null;
+  let top2000Tokens = 0;
+  let from1000To2000Tokens = 0;
+  let from2000To5000Tokens = 0;
+  let beyond5000Tokens = 0;
+  for (const token of tokens) {
+    const rank = rankFrequencyToken(token, frequencyRanks);
+    if (rank == null) beyond5000Tokens++;
+    else if (rank < 1_000) top2000Tokens++;
+    else if (rank < 2_000) { top2000Tokens++; from1000To2000Tokens++; }
+    else if (rank < 5_000) from2000To5000Tokens++;
+    else beyond5000Tokens++;
+  }
+  const total = tokens.length;
+  if (!total) return null;
+  const top2000Share = top2000Tokens / total;
+  const from1000To2000Share = from1000To2000Tokens / total;
+  const from2000To5000Share = from2000To5000Tokens / total;
+  const beyond5000Share = beyond5000Tokens / total;
+  return {
+    top2000Share,
+    from1000To2000Share,
+    from2000To5000Share,
+    beyond5000Share,
+    lexicalDifficulty: 0.5 * beyond5000Share + 0.3 * from2000To5000Share + 0.2 * from1000To2000Share,
+  };
+}
 
 function local(el) { return el.localName || el.nodeName.split(':').pop(); }
 function all(root, name) { return [...root.getElementsByTagName('*')].filter((el) => local(el) === name); }
@@ -89,40 +194,11 @@ function bucket(value, cutoffs) {
   return score;
 }
 
-function sectionMetrics(section, knownWords, idiomSentenceCount = 0, idiomSentenceSampleCount = 0, analyzedWordLayers = null) {
+function sectionMetrics(section, idiomSentenceCount = 0, idiomSentenceSampleCount = 0, frequencyRanks = null) {
   const terms = tokensOf(section.text);
   const sentences = sentenceList(section.text);
   const sentenceLengths = sentences.map((sentence) => tokensOf(sentence).length);
-  const termCounts = new Map();
-  for (const term of terms) termCounts.set(term, (termCounts.get(term) || 0) + 1);
-  const layers = analyzedWordLayers || [{
-    words: new Set(termCounts.keys()),
-    sampledWords: new Set(termCounts.keys()),
-  }];
-  let weightedUnfamiliarity = 0;
-  let weightedTokenMass = 0;
-  let assessedTokens = 0;
-  let knownTokens = 0;
-  for (const layer of layers) {
-    let layerTokenMass = 0;
-    let sampledTokenMass = 0;
-    let sampledKnownTokens = 0;
-    for (const [term, count] of termCounts) {
-      if (layer.words.has(term)) layerTokenMass += count;
-      if (layer.sampledWords.has(term)) {
-        sampledTokenMass += count;
-        if (knownWords.has(term)) sampledKnownTokens += count;
-      }
-    }
-    if (!sampledTokenMass) continue;
-    const unfamiliarShareLayer = 1 - sampledKnownTokens / sampledTokenMass;
-    weightedUnfamiliarity += unfamiliarShareLayer * layerTokenMass;
-    weightedTokenMass += layerTokenMass;
-    assessedTokens += sampledTokenMass;
-    knownTokens += sampledKnownTokens;
-  }
-  const unfamiliarShare = weightedTokenMass ? weightedUnfamiliarity / weightedTokenMass : 0;
-  const dictionaryCoverage = assessedTokens ? knownTokens / assessedTokens : null;
+  const frequencyStats = frequencyStatsForTokens(terms, frequencyRanks);
   const averageSentenceWords = mean(sentenceLengths);
   const longSentenceShare = sentences.length
     ? sentenceLengths.filter((length) => length >= 25).length / sentences.length : 0;
@@ -130,19 +206,19 @@ function sectionMetrics(section, knownWords, idiomSentenceCount = 0, idiomSenten
     ? sentences.filter((sentence) => CLAUSE_MARKERS.test(sentence)).length / sentences.length : 0;
   const sampledIdiomRate = idiomSentenceSampleCount
     ? idiomSentenceCount / idiomSentenceSampleCount : 0;
-  const lexicalScore = bucket(unfamiliarShare, [0.05, 0.12, 0.22, 0.35, 0.50]);
+  const lexicalScore = frequencyStats ? bucket(frequencyStats.lexicalDifficulty, [0.07, 0.09, 0.11, 0.13, 0.16]) : null;
   const sentenceScore = bucket(averageSentenceWords, [9, 13, 18, 24, 32]);
   const clauseScore = bucket(complexSentenceShare, [0.05, 0.12, 0.22, 0.35, 0.50]);
   const idiomScore = bucket(sampledIdiomRate, [0.01, 0.03, 0.06, 0.10, 0.18]);
-  const score = lexicalScore * 0.50 + sentenceScore * 0.25 + clauseScore * 0.15 + idiomScore * 0.10;
+  const score = lexicalScore == null
+    ? (sentenceScore * 0.25 + clauseScore * 0.15 + idiomScore * 0.10) / 0.50
+    : lexicalScore * 0.50 + sentenceScore * 0.25 + clauseScore * 0.15 + idiomScore * 0.10;
   return {
     sectionIndex: section.index,
     tokenCount: terms.length,
     sentenceCount: sentences.length,
-    unfamiliarShare,
-    dictionaryCoverage,
-    assessedTokens,
-    knownTokens,
+    frequencyStats,
+    lexicalScore,
     averageSentenceWords,
     longSentenceShare,
     complexSentenceShare,
@@ -174,35 +250,32 @@ function recommendationForScore(score, confidence) {
   };
 }
 
-function confidenceForSample(sectionMetricsList, totalTokens, analyzedShare) {
+function confidenceForSample(sectionMetricsList, totalTokens, analyzedUniqueWordShare) {
   const count = sectionMetricsList.length;
   const variation = stddev(sectionMetricsList.map((item) => item.score));
-  if (count >= 6 && totalTokens >= 1_500 && variation <= 0.55 && analyzedShare >= 0.85) {
-    return { value: 'high', label: 'نمونهٔ کافی', reason: `${count} بخشِ پراکنده و سیگنال‌های نسبتاً هم‌سو بررسی شد.` };
+  if (count >= 6 && totalTokens >= 1_500 && variation <= 0.55 && analyzedUniqueWordShare >= 0.30) {
+    return { value: 'high', label: 'نمونهٔ کافی', reason: `${count} بخشِ پراکنده و واژه‌های یکتای کافی با نشانه‌های نسبتاً هم‌سو بررسی شد.` };
   }
-  if (count >= 4 && totalTokens >= 900 && variation <= 1.15 && analyzedShare >= 0.70) {
-    return { value: 'medium', label: 'نمونهٔ تقریباً کافی', reason: `${count} بخش بررسی شد، اما نمونه یا نشانه‌ها هنوز کمی تفاوت دارند.` };
+  if (count >= 4 && totalTokens >= 900 && variation <= 1.15 && analyzedUniqueWordShare >= 0.18) {
+    return { value: 'medium', label: 'نمونهٔ تقریباً کافی', reason: `${count} بخش بررسی شد، اما گستردگی واژه‌های یکتا یا هم‌سویی نشانه‌ها هنوز محدود است.` };
   }
   return { value: 'low', label: 'نمونهٔ ناکافی', reason: `فقط ${count} بخشِ قابل استفاده یا نمونه/نشانه‌های کم‌ثبات‌تری در دسترس بود.` };
 }
 
 /** Pure analysis layer, separately testable from EPUB parsing and browser dictionary APIs. */
-export function summarizeCefrSample({ sections, knownWords = new Set(), analyzedWordLayers = null, idiomHitsBySection = new Map(), totalSpineSections = 0, poetryMarkup = false, analyzedTokenShare = 1, analyzedUniqueWords = 0 }) {
+export function summarizeCefrSample({ sections, frequencyRanks = null, dictionaryMissingWords = 0, idiomHitsBySection = new Map(), totalSpineSections = 0, poetryMarkup = false, analyzedUniqueWordShare = 1, analyzedUniqueWords = 0 }) {
   const usable = (sections || []).filter((section) => section?.text);
   const allTokens = usable.flatMap((section) => tokensOf(section.text));
   const allSentences = usable.flatMap((section) => sentenceList(section.text));
   if (usable.length < MIN_SAMPLE_SECTIONS || allTokens.length < MIN_SAMPLE_TOKENS || allSentences.length < MIN_SAMPLE_SENTENCES) return null;
 
-  const analyzedShare = clamp(Number(analyzedTokenShare) || 0, 0, 1);
+  const analyzedShare = clamp(Number(analyzedUniqueWordShare) || 0, 0, 1);
   const sectionMetricsList = usable.map((section) => {
     const idiom = idiomHitsBySection.get(section.index) || { hits: 0, sampled: 0 };
-    return sectionMetrics(section, knownWords, idiom.hits, idiom.sampled, analyzedWordLayers);
+    return sectionMetrics(section, idiom.hits, idiom.sampled, frequencyRanks);
   });
   const score = mean(sectionMetricsList.map((item) => item.score));
-  const unfamiliarShare = mean(sectionMetricsList.map((item) => item.unfamiliarShare));
-  const assessedTokens = sectionMetricsList.reduce((sum, item) => sum + item.assessedTokens, 0);
-  const knownTokens = sectionMetricsList.reduce((sum, item) => sum + item.knownTokens, 0);
-  const coverage = assessedTokens ? knownTokens / assessedTokens : null;
+  const frequency = frequencyStatsForTokens(allTokens, frequencyRanks);
   const averageSentenceWords = mean(sectionMetricsList.map((item) => item.averageSentenceWords));
   const longSentenceShare = mean(sectionMetricsList.map((item) => item.longSentenceShare));
   const complexSentenceShare = mean(sectionMetricsList.map((item) => item.complexSentenceShare));
@@ -221,12 +294,12 @@ export function summarizeCefrSample({ sections, knownWords = new Set(), analyzed
   if (!styleNotes.length) styleNotes.push('سبک شاعرانه، کلاسیک، تاریخی یا محاوره‌ای از این نمونه به‌طور قابل‌اعتماد تشخیص داده نمی‌شود.');
 
   const reasons = [];
-  if (unfamiliarShare >= 0.20) reasons.push('سهم واژه‌های نمونه‌شدهٔ پیدا‌نشده در دیکشنری آفلاین نسبتاً بالاست');
-  else if (coverage != null && coverage >= 0.88) reasons.push('بخش بزرگی از واژه‌های نمونه‌شده در دیکشنری آفلاین پیدا شد');
+  if (frequency?.lexicalDifficulty >= 0.12) reasons.push('سهم واژه‌های بیرون از واژگان پرکاربرد در نمونه قابل‌توجه بود');
+  else if (frequency && frequency.top2000Share >= 0.80) reasons.push('بخش بزرگی از توکن‌ها در ۲۰۰۰ واژهٔ پرکاربرد قرار داشت');
   if (averageSentenceWords >= 20 || longSentenceShare >= 0.25) reasons.push('جمله‌های بلند در نمونه دیده شد');
   if (complexSentenceShare >= 0.20) reasons.push('جمله‌های دارای پیوندهای وابسته‌ساز دیده شد');
   if (idiomSentenceCount > 0) reasons.push('چند اصطلاح شناخته‌شده در نمونه پیدا شد');
-  const reason = reasons.slice(0, 2).join('؛ ') || 'نشانه‌های واژگانی و جمله‌ای در محدودهٔ ساده‌ترِ نمونه بودند';
+  const reason = reasons.slice(0, 2).join('؛ ') || (frequency ? 'نشانه‌های واژگانی و جمله‌ای در محدودهٔ ساده‌ترِ نمونه بودند' : 'فهرست بسامد در دسترس نبود؛ این برآورد فقط از نشانه‌های جمله‌ای استفاده کرد');
 
   return {
     analysisVersion: ANALYSIS_VERSION,
@@ -240,9 +313,10 @@ export function summarizeCefrSample({ sections, knownWords = new Set(), analyzed
       totalSpineSections,
       sampleTokens: allTokens.length,
       sampleSentences: allSentences.length,
-      dictionaryCoverage: coverage,
-      unfamiliarShare,
-      analyzedTokenShare: analyzedShare,
+      frequencyListLoaded: !!frequency,
+      frequency,
+      dictionaryMissingWords,
+      analyzedUniqueWordShare: analyzedShare,
       analyzedUniqueWords,
       averageSentenceWords,
       longSentenceShare,
@@ -370,12 +444,12 @@ export async function estimateAndStoreDifficulty(bookId, blob) {
       return null;
     }
 
+    const frequencyPromise = loadFrequencyRankMap();
     await waitDictionaryReady();
-    const savedWords = await listWords(); // legacy estimate only; saved cards do not affect book CEFR suggestion
+    const frequencyRanks = await frequencyPromise;
     const analyzedWordLayers = sampleVocabularyByFrequency(tokenData.counts);
     const prioritizedTerms = analyzedWordLayers.flatMap((layer) => [...layer.sampledWords]);
     const knownWords = new Set();
-    const analyzedWords = new Set(prioritizedTerms);
     for (let i = 0; i < prioritizedTerms.length; i += 12) {
       const batch = prioritizedTerms.slice(i, i + 12);
       const results = await Promise.all(batch.map((word) => dictionaryLookup(word)));
@@ -397,25 +471,19 @@ export async function estimateAndStoreDifficulty(bookId, blob) {
       idiomHitsBySection.set(sentence.sectionIndex, current);
     }
 
-    // Only examined terms contribute to lexical unfamiliarity; coverage of the
-    // entire sample is tracked separately and lowers sample adequacy.
-    const assessedTokens = [...analyzedWords].reduce((sum, word) => sum + (tokenData.counts.get(word) || 0), 0);
-    const coverageOfSample = tokenData.total ? assessedTokens / tokenData.total : 0;
+    const uniqueWordCount = tokenData.counts.size;
+    const analyzedUniqueWordShare = uniqueWordCount ? prioritizedTerms.length / uniqueWordCount : 0;
     const readingLevelEstimate = summarizeCefrSample({
       sections: sample.sections,
-      knownWords,
-      analyzedWordLayers,
+      frequencyRanks,
+      dictionaryMissingWords: Math.max(0, prioritizedTerms.length - knownWords.size),
       idiomHitsBySection,
       totalSpineSections: sample.totalSpineSections,
       poetryMarkup: sample.poetryMarkup,
-      analyzedTokenShare: coverageOfSample,
+      analyzedUniqueWordShare,
       analyzedUniqueWords: prioritizedTerms.length,
     });
-    const legacyEstimate = summarizeDifficulty(sample.sections.map((section) => section.text).join(' '), knownWords,
-      savedWords.map((word) => word.lookupKey || word.term));
     await updateBook(bookId, {
-      difficultyEstimate: legacyEstimate,
-      difficultyStatus: legacyEstimate ? 'ready' : 'insufficient',
       readingLevelEstimate,
       cefrEstimateStatus: readingLevelEstimate ? 'ready' : 'insufficient',
       cefrAnalysisAttempts: 0,
