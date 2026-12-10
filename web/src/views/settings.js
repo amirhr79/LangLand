@@ -1,6 +1,6 @@
 import { store, updateSetting, navigate } from '../lib/store.js';
 import { exportBackup, importBackup, downloadJson, previewImportData } from '../lib/backup.js';
-import { listWords, listBooks } from '../lib/db.js';
+import { listWords, listBooks, loadSettings } from '../lib/db.js';
 import { ttsAvailable } from '../lib/tts.js';
 import { faDigits, formatInterval } from '../lib/text.js';
 import { icon } from '../components/icons.js';
@@ -24,6 +24,7 @@ function confirmImport(summary) {
         <li>${icon('check', 14)} <b>${faDigits(summary.skipCount)}</b> مورد تکراری است و بدون تغییر می‌ماند.</li>
       </ul>
       <p class="muted small">${faDigits(summary.withMeaning)} واژه با معنی · ${faDigits(summary.withSentence)} واژه با جملهٔ زمینه · ${faDigits(summary.withBook)} واژه از کتاب</p>
+      ${summary.dailyReviewGoal != null ? `<p class="muted small">هدف مرور روزانهٔ فایل: ${summary.dailyReviewGoal ? faDigits(summary.dailyReviewGoal) + ' کارت' : 'خاموش'} (رضایت ترجمه به این دستگاه منتقل نمی‌شود).</p>` : ''}
       ${summary.sampleTerms.length ? `<p class="muted small">نمونهٔ واژه‌ها: <b dir="ltr">${summary.sampleTerms.map(escapeHtml).join('، ')}</b></p>` : ''}
       <p class="muted small">هیچ داده‌ای حذف نمی‌شود؛ فقط موارد جدید افزوده می‌شوند.</p>`;
     openModal({
@@ -79,6 +80,20 @@ export async function renderSettings(container) {
       </section>
 
       <section class="settings-card">
+        <h3>${icon('check', 18)} هدف روزانهٔ مرور</h3>
+        <label>تعداد کارت‌های مرورشده در روز
+          <select id="set-daily-goal">
+            <option value="0" ${s.dailyReviewGoal === 0 ? 'selected' : ''}>خاموش</option>
+            <option value="5" ${s.dailyReviewGoal === 5 ? 'selected' : ''}>۵ واژه</option>
+            <option value="10" ${s.dailyReviewGoal === 10 ? 'selected' : ''}>۱۰ واژه</option>
+            <option value="20" ${s.dailyReviewGoal === 20 ? 'selected' : ''}>۲۰ واژه</option>
+            <option value="30" ${s.dailyReviewGoal === 30 ? 'selected' : ''}>۳۰ واژه</option>
+          </select>
+        </label>
+        <p class="muted small">پیشرفت از ثبت واقعی پاسخ‌های مرور امروز محاسبه می‌شود. هر زمان خواستید هدف را خاموش یا عوض کنید؛ روزهای ازدست‌رفته جریمه ندارند.</p>
+      </section>
+
+      <section class="settings-card">
         <h3>${icon('volume', 18)} تلفظ</h3>
         <label class="switch-label"><input type="checkbox" id="set-tts" ${s.ttsEnabled ? 'checked' : ''} /> فعال‌سازی تلفظ</label>
         <label class="range-label">سرعت گفتار: <b id="rate-val">${faDigits(s.speechRate.toFixed(2))}</b>
@@ -100,8 +115,21 @@ export async function renderSettings(container) {
       </section>
 
       <section class="settings-card">
+        <h3>${icon('sparkles', 18)} ترجمهٔ آنلاین و حریم خصوصی</h3>
+        <p class="muted small">معنی‌های دیکشنری آریانپور روی همین دستگاه جست‌وجو می‌شوند. برای ترجمهٔ جمله، ابتدا مدل محلی مرورگر امتحان می‌شود؛ اگر آماده نباشد، با اجازهٔ شما فقط متن انتخاب‌شده (نه کتاب کامل) به Google Translate و در صورت نیاز MyMemory فرستاده می‌شود. هیچ کلید API استفاده نمی‌شود.</p>
+        <label>اجازهٔ ارسال متن انتخاب‌شده برای ترجمهٔ آنلاین
+          <select id="set-translation-consent">
+            <option value="unset" ${s.externalTranslationConsent === 'unset' ? 'selected' : ''}>هنوز تصمیم نگرفته‌ام</option>
+            <option value="yes" ${s.externalTranslationConsent === 'yes' ? 'selected' : ''}>اجازه می‌دهم</option>
+            <option value="no" ${s.externalTranslationConsent === 'no' ? 'selected' : ''}>خیر؛ فقط قابلیت‌های محلی</option>
+          </select>
+        </label>
+        <p class="muted small">با انتخاب «خیر»، دیکشنری آفلاین، ذخیرهٔ واژه و مرور همچنان کار می‌کنند؛ ترجمهٔ جمله فقط در صورت آماده‌بودن مدل محلی ممکن است.</p>
+      </section>
+
+      <section class="settings-card">
         <h3>${icon('install', 18)} نصب و آفلاین</h3>
-        <p class="local-note">${icon('wifiOff', 16)} همهٔ کتاب‌ها، واژه‌ها و پیشرفت شما فقط روی همین دستگاه ذخیره می‌شود؛ بدون حساب کاربری و بدون ارسال داده به سرور.</p>
+        <p class="local-note">${icon('wifiOff', 16)} کتاب‌ها، واژه‌ها و پیشرفت مرور به‌صورت محلی ذخیره می‌شوند و برنامه برای خواندن و دیکشنری آفلاین کار می‌کند. ترجمهٔ بیرونی اختیاری است و فقط پس از اجازه، متن انتخاب‌شده را ارسال می‌کند.</p>
         <p class="net-status" id="offline-status"><span class="net-dot"></span><span id="offline-text"></span></p>
         <button class="btn btn-primary" id="install-btn" hidden>${icon('install', 18)} نصب برنامه</button>
         <details class="install-guide">
@@ -118,7 +146,7 @@ export async function renderSettings(container) {
       <section class="settings-card about">
         <img src="${iconUrl}" alt="زبان‌لند" class="about-icon" />
         <h3>زبان‌لند · نسخهٔ وب ۱٫۱</h3>
-        <p class="muted small">یادگیری انگلیسی با کتاب خواندن — کاملاً آفلاین.</p>
+        <p class="muted small">یادگیری با کتاب خواندن؛ داده‌ها محلی‌اند و ترجمهٔ آنلاین اختیاری است.</p>
         <p class="muted small">دیکشنری: فرهنگ انگلیسی–فارسی آریانپور (Aryanpour) · زمان‌بندی: FSRS · کتاب‌خوان: epub.js · قلم: وزیرمتن</p>
         <p class="muted small">منبع دیکشنری: ilius/aryanpour-tei · ویرایش ۲۰۲۶٫۱۱ · پروانهٔ CC BY-SA 3.0</p>
         <p class="muted small">${faDigits(words.length)} واژه · ${faDigits(books.length)} کتاب · ${store.dictReady ? faDigits(store.dictCount.toLocaleString('en-US')) + ' مدخل دیکشنری' : ''}</p>
@@ -138,6 +166,8 @@ export async function renderSettings(container) {
   container.querySelector('#set-theme').addEventListener('change', (e) => updateSetting('readerTheme', e.target.value));
   container.querySelector('#set-flow').addEventListener('change', (e) => updateSetting('readerFlow', e.target.value));
   container.querySelector('#set-tts').addEventListener('change', (e) => updateSetting('ttsEnabled', e.target.checked));
+  container.querySelector('#set-daily-goal').addEventListener('change', (e) => updateSetting('dailyReviewGoal', Number(e.target.value)));
+  container.querySelector('#set-translation-consent').addEventListener('change', (e) => updateSetting('externalTranslationConsent', e.target.value));
 
   const backupStatus = container.querySelector('#backup-status');
   container.querySelector('#export-btn').addEventListener('click', async () => {
@@ -159,6 +189,8 @@ export async function renderSettings(container) {
       const proceed = await confirmImport(summary);
       if (!proceed) return;
       const r = await importBackup(text);
+      store.settings = await loadSettings();
+      container.querySelector('#set-daily-goal').value = String(store.settings.dailyReviewGoal);
       const parts = [`${faDigits(r.added)} واژهٔ تازه`];
       if (r.merged) parts.push(`${faDigits(r.merged)} ادغام`);
       if (r.skipped) parts.push(`${faDigits(r.skipped)} تکراری`);

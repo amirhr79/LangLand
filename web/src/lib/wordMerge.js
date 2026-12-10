@@ -24,9 +24,13 @@ export function mergeWords(target, other) {
   const primary = pickPrimary(target, other);
   const secondary = primary === target ? other : target;
   const merged = { ...primary };
-  for (const field of ['meaning', 'sentence', 'cfi']) {
+  for (const field of ['meaning', 'sentence', 'cfi', 'chapter', 'bookTitle']) {
     if (!merged[field] && secondary[field]) merged[field] = secondary[field];
   }
+  const contexts = [...(target.contexts || []), ...(other.contexts || [])];
+  merged.contexts = contexts.filter((item, index, all) => all.findIndex((otherContext) =>
+    otherContext.cfi === item.cfi && otherContext.sentence === item.sentence && otherContext.chapter === item.chapter,
+  ) === index).slice(-20);
   merged.createdAt = Math.min(Number(target.createdAt) || Infinity, Number(other.createdAt) || Infinity);
   if (!Number.isFinite(merged.createdAt)) merged.createdAt = Date.now();
   merged.id = target.id;

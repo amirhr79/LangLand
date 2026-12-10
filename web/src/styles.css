@@ -712,3 +712,30 @@ body:has(#app.fullscreen) #toast-root { bottom: 24px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* هدف مرور و زمینهٔ واژه */
+.daily-goal { border-top: 1px solid var(--border); padding-top: var(--s3); }
+.daily-goal-copy { display: flex; justify-content: space-between; gap: var(--s2); align-items: baseline; font-size: var(--fs-sm); }
+.daily-goal-copy span { color: var(--muted); }
+.daily-goal-track { height: 9px; overflow: hidden; border-radius: var(--r-full); background: var(--border); margin-top: var(--s2); }
+.daily-goal-track span { display: block; height: 100%; border-radius: inherit; background: var(--green); transition: width .25s ease; }
+.saved-state { display: inline-flex; align-items: center; gap: 5px; color: var(--green); font-weight: 700; font-size: var(--fs-sm); }
+.fc-cloze { display: inline-block; min-width: 4.5em; text-align: center; font-weight: 800; letter-spacing: .12em; border-bottom: 2px solid currentColor; }
+.recall-prompt { color: var(--muted); text-align: center; }
+.book-examples { border-top: 1px solid var(--border); padding-top: var(--s3); margin-top: var(--s3); }
+.book-examples > b { display: block; margin-bottom: var(--s2); }
+.book-example + .book-example { margin-top: var(--s3); }
+.book-example-word { color: var(--primary-deep); background: var(--primary-soft); border-radius: 3px; font-weight: 800; padding: 0 2px; }
+.dict-sheet-actions .btn { min-height: 46px; }
+.book-difficulty { font-size: var(--fs-xs); color: var(--primary-deep); margin: 2px 0 6px; line-height: 1.6; }
+.estimate-help { margin: 0 0 var(--s3); color: var(--muted); font-size: var(--fs-xs); }
+.estimate-help summary { cursor: pointer; color: var(--primary-deep); font-weight: 700; }
+.estimate-help p { margin: var(--s2) 0; line-height: 1.8; }
+.translation-consent p { line-height: 1.9; }
+.tr-provider { margin: 0; }
+@media (max-width: 420px) {
+  .dict-sheet-actions { flex-wrap: wrap; }
+  .dict-sheet-actions .btn { flex: 1 1 100%; }
+  .daily-goal-copy { align-items: flex-start; flex-direction: column; }
+}
+.book-word-count { color: var(--muted); font-size: var(--fs-xs); margin: 2px 0 6px; }

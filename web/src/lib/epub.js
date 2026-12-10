@@ -135,6 +135,8 @@ export async function importEpubFile(file, addBook) {
       lastCfi: '',
       progress: 0,
       locations: '',
+      difficultyStatus: 'pending',
+      difficultyEstimate: null,
     },
     file,
     coverBlob,

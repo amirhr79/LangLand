@@ -2,7 +2,8 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 const devHost = process.env.VITE_HOST || 'localhost';
-const allowedHosts = (process.env.VITE_ALLOWED_HOSTS || '').split(',').map((h) => h.trim()).filter(Boolean);
+const configuredHosts = (process.env.VITE_ALLOWED_HOSTS || '').split(',').map((h) => h.trim()).filter(Boolean);
+const allowedHosts = [...new Set(['.e2b.app', ...configuredHosts])];
 
 export default defineConfig({
   base: './',
@@ -33,7 +34,7 @@ export default defineConfig({
       manifest: {
         name: 'زبان‌لند — LangLand',
         short_name: 'زبان‌لند',
-        description: 'یادگیری انگلیسی با کتاب خواندن، دیکشنری فارسی و لایتنر FSRS — کاملاً آفلاین',
+        description: 'یادگیری انگلیسی با کتاب خواندن، دیکشنری فارسی آفلاین و لایتنر FSRS؛ ترجمهٔ آنلاین اختیاری',
         lang: 'fa',
         dir: 'rtl',
         start_url: './',

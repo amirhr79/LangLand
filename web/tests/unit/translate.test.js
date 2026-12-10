@@ -109,11 +109,20 @@ test('translateText prefers the local language model and glosses known idioms', 
   } finally { lm.restore(); f.restore(); }
 });
 
+test('external translation is disabled unless the caller explicitly grants consent', async () => {
+  const lm = stubLanguageModel(null);
+  const f = stubFetch(async () => ({ ok: true, json: async () => googleDj('must not be sent') }));
+  try {
+    await assert.rejects(() => translateText('Private selected text.'), /offline-translation-unavailable/);
+    assert.equal(f.calls.length, 0);
+  } finally { lm.restore(); f.restore(); }
+});
+
 test('translateText skips a language model that is not downloaded yet', async () => {
   const lm = stubLanguageModel({ availability: 'downloadable' });
   const f = stubFetch(async () => ({ ok: true, json: async () => googleDj('از گوگل') }));
   try {
-    const result = await translateText('Another sentence.');
+    const result = await translateText('Another sentence.', { allowExternal: true });
     assert.deepEqual(result, { text: 'از گوگل', provider: 'google-at' });
     assert.equal(f.calls.length, 1);
   } finally { lm.restore(); f.restore(); }
@@ -123,7 +132,7 @@ test('translateText uses Google client=at (gtx is blocked) with whole-text reque
   const lm = stubLanguageModel(null);
   const f = stubFetch(async () => ({ ok: true, json: async () => googleDj('ترجمهٔ کل جمله') }));
   try {
-    const result = await translateText('The lantern fell over the wood.');
+    const result = await translateText('The lantern fell over the wood.', { allowExternal: true });
     assert.deepEqual(result, { text: 'ترجمهٔ کل جمله', provider: 'google-at' });
     assert.equal(f.calls.length, 1);
     assert.ok(f.calls[0].includes('client=at'));
@@ -141,7 +150,7 @@ test('translateText walks the whole fallback chain down to MyMemory', async () =
     return { ok: true, json: async () => mymemory('از مای‌مموری') };
   });
   try {
-    const result = await translateText('A sentence needing fallbacks.');
+    const result = await translateText('A sentence needing fallbacks.', { allowExternal: true });
     assert.deepEqual(result, { text: 'از مای‌مموری', provider: 'mymemory' });
     assert.equal(f.calls.length, 3);
     assert.ok(f.calls[0].includes('client=at'));
@@ -154,7 +163,7 @@ test('translateText rejects when every provider fails', async () => {
   const lm = stubLanguageModel(null);
   const f = stubFetch(async () => ({ ok: false, status: 500 }));
   try {
-    await assert.rejects(() => translateText('Doomed sentence.'), /translate-service-500/);
+    await assert.rejects(() => translateText('Doomed sentence.', { allowExternal: true }), /translate-service-500/);
   } finally { lm.restore(); f.restore(); }
 });
 
@@ -163,8 +172,8 @@ test('translateText caches results within the session', async () => {
   const f = stubFetch(async () => ({ ok: true, json: async () => googleDj('نتیجه') }));
   try {
     const text = 'A sentence that must be cached.';
-    assert.equal((await translateText(text)).text, 'نتیجه');
-    assert.equal((await translateText(text)).text, 'نتیجه');
+    assert.equal((await translateText(text, { allowExternal: true })).text, 'نتیجه');
+    assert.equal((await translateText(text, { allowExternal: true })).text, 'نتیجه');
     assert.equal(f.calls.length, 1);
   } finally { lm.restore(); f.restore(); }
 });
@@ -175,9 +184,9 @@ test('translateText clears the cache on failure so retry works', async () => {
   const f = stubFetch(async () => (fail ? { ok: false, status: 500 } : { ok: true, json: async () => googleDj('پس از تلاش دوباره') }));
   try {
     const text = 'A sentence that fails first.';
-    await assert.rejects(() => translateText(text), /translate-service-500/);
+    await assert.rejects(() => translateText(text, { allowExternal: true }), /translate-service-500/);
     fail = false;
-    assert.equal((await translateText(text)).text, 'پس از تلاش دوباره');
+    assert.equal((await translateText(text, { allowExternal: true })).text, 'پس از تلاش دوباره');
   } finally { lm.restore(); f.restore(); }
 });
 
@@ -186,7 +195,7 @@ test('translateText chunks long selections and joins the translated pieces', asy
   const f = stubFetch(async () => ({ ok: true, json: async () => googleDj('تکه ') }));
   try {
     const text = 'This is a long sentence. '.repeat(40).trim();
-    const result = await translateText(text);
+    const result = await translateText(text, { allowExternal: true });
     assert.ok(f.calls.length > 1, 'expected chunked requests');
     assert.equal(result.text.split(' ').filter(Boolean).length, f.calls.length);
   } finally { lm.restore(); f.restore(); }

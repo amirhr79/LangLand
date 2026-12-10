@@ -167,13 +167,13 @@ async function translateWithMyMemory(text) {
   return out.join(' ').trim();
 }
 
-async function translateUncached(text, hints) {
-  const attempts = [
-    ['prompt-api', () => translateWithPromptApi(text, hints)],
+async function translateUncached(text, hints, allowExternal) {
+  const attempts = [['prompt-api', () => translateWithPromptApi(text, hints)]];
+  if (allowExternal) attempts.push(
     ['google-at', () => translateWithGoogle(text, 'at')],
     ['google-dict-chrome-ex', () => translateWithGoogle(text, 'dict-chrome-ex')],
     ['mymemory', () => translateWithMyMemory(text)],
-  ];
+  );
   let lastError = null;
   for (const [provider, run] of attempts) {
     try {
@@ -183,18 +183,19 @@ async function translateUncached(text, hints) {
       lastError = err;
     }
   }
+  if (!allowExternal) throw new Error('offline-translation-unavailable');
   throw lastError || new Error('translate-failed');
 }
 
 // ترجمهٔ کل متن به‌صورت طبیعی؛ hints شامل اصطلاح‌های شناخته‌شدهٔ متن است (برای ترجمهٔ غیرتحت‌الفظی).
 // نتیجه در حافظهٔ همین نشست نگه داشته می‌شود؛ در شکست پاک می‌شود تا «تلاش دوباره» کار کند.
-export function translateText(text, { hints = [] } = {}) {
+export function translateText(text, { hints = [], allowExternal = false } = {}) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
   if (!clean) return Promise.reject(new Error('empty-selection'));
-  const key = `${clean}::${hints.map((h) => h.term).join(',')}`;
+  const key = `${clean}::${hints.map((h) => h.term).join(',')}::external-${allowExternal ? 'yes' : 'no'}`;
   const cached = cache.get(key);
   if (cached) return cached;
-  const promise = translateUncached(clean, hints).catch((err) => {
+  const promise = translateUncached(clean, hints, allowExternal).catch((err) => {
     cache.delete(key);
     throw err;
   });

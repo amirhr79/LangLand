@@ -1,20 +1,29 @@
-import { listWords, listBooks, importWords } from './db.js';
+import { listWords, listBooks, importWords, loadSettings, setSetting } from './db.js';
 import { normalizeTerm } from './text.js';
 import { State } from './fsrs.js';
 
 export async function exportBackup() {
   const words = await listWords();
   const books = await listBooks();
+  const settings = await loadSettings();
   const titles = new Map(books.map((b) => [b.id, b.title]));
   const data = {
     app: 'langland',
-    version: 1,
+    version: 2,
+    preferences: { dailyReviewGoal: settings.dailyReviewGoal },
     exportedAt: new Date().toISOString(),
     words: words.map((w) => ({
       term: w.term,
       meaning: w.meaning,
       sentence: w.sentence,
       bookTitle: w.bookTitle || (w.bookId ? titles.get(w.bookId) ?? null : null),
+      chapter: w.chapter || null,
+      contexts: Array.isArray(w.contexts) ? w.contexts.slice(-20).map((context) => ({
+        bookTitle: context.bookTitle || null,
+        chapter: context.chapter || null,
+        sentence: context.sentence || '',
+        cfi: context.cfi || null,
+      })) : [],
       createdAt: w.createdAt,
       card: {
         state: w.state === State.New ? 1 : w.state,
@@ -31,7 +40,7 @@ export async function exportBackup() {
   return JSON.stringify(data, null, 2);
 }
 
-const SUPPORTED_VERSION = 1;
+const SUPPORTED_VERSION = 2;
 const MAX_TEXT = 20000;
 // بازهٔ معقول برای زمان‌ها (میلی‌ثانیه از ۱۹۷۰): ۲۰۰۰ تا ۲۲۰۰ میلادی
 const MIN_TIME = Date.UTC(2000, 0, 1);
@@ -76,8 +85,7 @@ export function previewImportData(jsonStr, { words: existingWords = [], books: e
   }
   if (!Array.isArray(data.words)) return { ok: false, error: 'فایل پشتیبان معتبر نیست.' };
 
-  const titles = new Map(existingBooks.map((b) => [b.title, b.id]));
-  const existingKeys = new Set(existingWords.map((w) => `${w.bookId ?? 0}|${w.lookupKey ?? normalizeTerm(w.term)}`));
+  const existingKeys = new Set(existingWords.map((w) => w.lookupKey ?? normalizeTerm(w.term)));
   let addCount = 0;
   let skipCount = 0;
   let withMeaning = 0;
@@ -88,8 +96,7 @@ export function previewImportData(jsonStr, { words: existingWords = [], books: e
     if (!item || typeof item !== 'object') continue;
     const term = String(item.term ?? '').trim();
     if (!term) continue;
-    const bookId = item.bookTitle && titles.has(item.bookTitle) ? titles.get(item.bookTitle) : 0;
-    const key = `${bookId}|${normalizeTerm(term)}`;
+    const key = normalizeTerm(term);
     if (existingKeys.has(key)) { skipCount++; continue; }
     existingKeys.add(key);
     addCount++;
@@ -98,7 +105,9 @@ export function previewImportData(jsonStr, { words: existingWords = [], books: e
     if (item.bookTitle) withBook++;
     if (sampleTerms.length < 5) sampleTerms.push(term);
   }
-  return { ok: true, total: data.words.length, addCount, skipCount, withMeaning, withSentence, withBook, sampleTerms, exportedAt: data.exportedAt ?? null };
+  const rawGoal = Number(data.preferences?.dailyReviewGoal);
+  const dailyReviewGoal = [0, 5, 10, 20, 30].includes(rawGoal) ? rawGoal : null;
+  return { ok: true, total: data.words.length, addCount, skipCount, withMeaning, withSentence, withBook, sampleTerms, dailyReviewGoal, exportedAt: data.exportedAt ?? null };
 }
 
 /**
@@ -151,6 +160,19 @@ export function parseBackup(jsonStr, books = [], now = Date.now()) {
       lookupKey: key,
       meaning: text(item.meaning),
       sentence: text(item.sentence),
+      chapter: text(item.chapter),
+      contexts: Array.isArray(item.contexts) && item.contexts.length
+        ? item.contexts.slice(-20).filter((context) => context && typeof context === 'object').map((context) => ({
+          bookId: books.find((candidate) => candidate.title === context.bookTitle)?.id ?? 0,
+          bookTitle: text(context.bookTitle),
+          chapter: text(context.chapter),
+          sentence: text(context.sentence),
+          cfi: typeof context.cfi === 'string' ? context.cfi.slice(0, MAX_TEXT) : null,
+        }))
+        : (item.sentence || item.bookTitle ? [{
+          bookId, bookTitle: text(item.bookTitle), chapter: text(item.chapter), sentence: text(item.sentence),
+          cfi: typeof item.cfi === 'string' ? item.cfi.slice(0, MAX_TEXT) : null,
+        }] : []),
       cfi: typeof item.cfi === 'string' ? item.cfi : null,
       createdAt,
       elapsedDays: 0,
@@ -192,7 +214,9 @@ export function parseBackup(jsonStr, books = [], now = Date.now()) {
       });
     }
   }
-  return { records, rejected, reset };
+  const rawGoal = Number(data.preferences?.dailyReviewGoal);
+  const preferences = { dailyReviewGoal: [0, 5, 10, 20, 30].includes(rawGoal) ? rawGoal : null };
+  return { records, rejected, reset, preferences };
 }
 
 /**
@@ -201,8 +225,10 @@ export function parseBackup(jsonStr, books = [], now = Date.now()) {
  */
 export async function importBackup(jsonStr) {
   const books = await listBooks();
-  const { records, rejected, reset } = parseBackup(jsonStr, books);
+  const { records, rejected, reset, preferences } = parseBackup(jsonStr, books);
   const result = await importWords(records);
+  // رضایت ترجمه به‌صورت محلی و آگاهانه مدیریت می‌شود و از فایل دیگری منتقل نمی‌شود.
+  if (preferences.dailyReviewGoal != null) await setSetting('dailyReviewGoal', preferences.dailyReviewGoal);
   return { ...result, rejected, reset };
 }
 

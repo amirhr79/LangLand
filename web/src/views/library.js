@@ -1,6 +1,7 @@
 import { listBooks, getBookFile, deleteBook, addBook, listWords, listReviews } from '../lib/db.js';
 import { importEpubFile } from '../lib/epub.js';
 import { importSampleBook } from '../lib/sample.js';
+import { estimateAndStoreDifficulty } from '../lib/epubDifficulty.js';
 import { store, navigate } from '../lib/store.js';
 import { computeProgress } from '../lib/progress.js';
 import { icon } from '../components/icons.js';
@@ -16,6 +17,15 @@ function progressHtml(p) {
         <div class="progress-stat"><b>${faDigits(p.reviewsToday)}</b><span>مرورهای امروز</span></div>
         <div class="progress-stat"><b>${faDigits(p.readingPercent)}٪</b><span>میزان مطالعه</span></div>
       </div>
+      ${store.settings.dailyReviewGoal > 0 ? (() => {
+        const goal = store.settings.dailyReviewGoal;
+        const pct = Math.min(100, Math.round((p.reviewsToday / goal) * 100));
+        const done = p.reviewsToday >= goal;
+        return `<div class="daily-goal" role="group" aria-label="پیشرفت هدف مرور روزانه">
+          <div class="daily-goal-copy"><b>${done ? 'هدف امروزت انجام شد؛ آفرین!' : 'هدف روزانهٔ مرور'}</b><span>${faDigits(p.reviewsToday)} از ${faDigits(goal)} کارت</span></div>
+          <div class="daily-goal-track" role="progressbar" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${Math.min(goal, p.reviewsToday)}" aria-label="پیشرفت مرور امروز"><span style="width:${pct}%"></span></div>
+        </div>`;
+      })() : ''}
     </section>`;
 }
 
@@ -69,6 +79,12 @@ export async function renderLibrary(container) {
   const coverUrls = [];
   let disposed = false;
   let bookFilter = 'all';
+  const estimating = new Set();
+  function estimateInBackground(id, blob) {
+    if (!blob || estimating.has(id)) return;
+    estimating.add(id);
+    estimateAndStoreDifficulty(id, blob).then(() => { if (!disposed) draw(); }).finally(() => estimating.delete(id));
+  }
 
   async function draw() {
     const books = await listBooks();
@@ -77,8 +93,19 @@ export async function renderLibrary(container) {
     const reviews = await listReviews();
     const progress = computeProgress({ words, reviews, books });
     const visible = books.filter((b) => matchesBookFilter(b, bookFilter));
+    const wordsByBook = new Map();
+    for (const word of words) {
+      const sourceBookIds = new Set([word.bookId, ...(word.contexts || []).map((context) => context.bookId)].filter(Boolean));
+      for (const sourceBookId of sourceBookIds) {
+        const list = wordsByBook.get(sourceBookId) || [];
+        list.push(word);
+        wordsByBook.set(sourceBookId, list);
+      }
+    }
 
     const cards = await Promise.all(visible.map(async (book) => {
+      const bookWords = wordsByBook.get(book.id) || [];
+      const reviewedBookWords = bookWords.filter((word) => (word.reps || 0) > 0).length;
       const file = await getBookFile(book.id);
       let cover = '';
       if (file?.cover) {
@@ -95,6 +122,8 @@ export async function renderLibrary(container) {
           <div class="book-info">
             <h3 class="book-title" dir="auto">${escapeHtml(book.title)}</h3>
             <p class="book-author" dir="auto">${escapeHtml(book.author || 'نویسنده نامشخص')}</p>
+            ${bookWords.length ? `<p class="book-word-count">${faDigits(bookWords.length)} واژهٔ ذخیره‌شده${reviewedBookWords ? ` · ${faDigits(reviewedBookWords)} مرورشده` : ''}</p>` : ''}
+            ${book.difficultyStatus === 'ready' && book.difficultyEstimate ? `<p class="book-difficulty" title="تخمین از حداکثر ۲۴۰ واژهٔ یکتای نمونه؛ نسبت واژه‌های خارج از دیکشنری و واژه‌های ذخیره‌شده. رتبه‌بندی علمی نیست.">تخمین دشواری: ${faDigits(Math.round(book.difficultyEstimate.ratio * 100))}٪ واژهٔ نمونه نامطمئن</p>` : book.difficultyStatus === 'insufficient' ? '<p class="book-difficulty muted">اطلاعات کافی برای تخمین نیست</p>' : book.difficultyStatus === 'pending' ? '<p class="book-difficulty muted">در حال تخمین محدود…</p>' : ''}
             <div class="book-progress"><div class="book-progress-bar" style="width:${pct}%"></div></div>
             <span class="book-progress-label">${faDigits(pct)}٪ خوانده شده</span>
             <div class="book-actions">
@@ -147,6 +176,7 @@ export async function renderLibrary(container) {
           ${progress.dueCount > 0 ? reviewDueHtml(progress.dueCount) : ''}
         </div>
         ${progressHtml(progress)}
+        <details class="estimate-help"><summary>تخمین دشواری کتاب یعنی چه؟</summary><p>پس از واردکردن، از حداکثر ۲۴۰ واژهٔ یکتا در چند بخش آغازین نمونه‌گیری می‌شود. درصد، سهم واژه‌هایی است که در دیکشنری آفلاین و واژه‌های ذخیره‌شدهٔ شما پیدا نشده‌اند؛ این فقط تخمین ساده است، نه سطح علمی. کتاب کوتاه یا متن خراب می‌تواند نتیجهٔ ناکافی بدهد.</p></details>
         <div class="drop-zone" id="drop-zone">
           ${icon('upload', 28)}
           <p>فایل EPUB را اینجا رها کنید، یا <button class="link-btn" id="sample-btn">کتاب نمونه را اضافه کنید</button></p>
@@ -172,7 +202,9 @@ export async function renderLibrary(container) {
       const btn = container.querySelector('#sample-btn');
       try {
         const id = await importSampleBook();
-        toast('کتاب اضافه شد');
+        const sampleFile = await getBookFile(id);
+        estimateInBackground(id, sampleFile?.epub);
+        toast('کتاب اضافه شد؛ تخمین محدود در پس‌زمینه انجام می‌شود');
         await draw();
         navigate(`#/reader/${id}`);
       } catch (err) {
@@ -232,7 +264,8 @@ export async function renderLibrary(container) {
     try {
       toast('در حال وارد کردن کتاب…');
       const id = await importEpubFile(file, addBook);
-      toast('کتاب اضافه شد');
+      estimateInBackground(id, file);
+      toast('کتاب اضافه شد؛ تخمین محدود در پس‌زمینه انجام می‌شود');
       await draw();
       navigate(`#/reader/${id}`);
     } catch (err) {

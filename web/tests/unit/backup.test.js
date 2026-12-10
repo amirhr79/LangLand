@@ -115,3 +115,28 @@ test('preview detects duplicates against current words (same book match)', () =>
   assert.equal(s.addCount, 1); // فقط brave افزوده می‌شود
   assert.equal(s.skipCount, 2); // یکی موجود + یکی تکرار داخل فایل
 });
+
+test('daily review goal is included in backup and restored, while consent is not transferred', async () => {
+  const { loadSettings, setSetting } = await import('../../src/lib/db.js');
+  const { exportBackup } = await import('../../src/lib/backup.js');
+  await setSetting('dailyReviewGoal', 20);
+  await setSetting('externalTranslationConsent', 'yes');
+  const exported = JSON.parse(await exportBackup());
+  assert.equal(exported.version, 2);
+  assert.equal(exported.preferences.dailyReviewGoal, 20);
+  assert.equal(exported.preferences.externalTranslationConsent, undefined);
+
+  await importBackup(JSON.stringify({ app: 'langland', version: 2, words: [], preferences: { dailyReviewGoal: 10, externalTranslationConsent: 'no' } }));
+  const settings = await loadSettings();
+  assert.equal(settings.dailyReviewGoal, 10);
+  assert.equal(settings.externalTranslationConsent, 'yes', 'existing device consent is left untouched');
+});
+
+test('backup round-trip parser keeps source contexts', () => {
+  const { records } = parseBackup(JSON.stringify({
+    app: 'langland', version: 2,
+    words: [{ term: 'bright', contexts: [{ bookTitle: 'A', sentence: 'A bright day.', chapter: 'chapter-1', cfi: 'epubcfi(/6/2)' }] }],
+  }));
+  assert.equal(records[0].contexts[0].sentence, 'A bright day.');
+  assert.equal(records[0].contexts[0].chapter, 'chapter-1');
+});

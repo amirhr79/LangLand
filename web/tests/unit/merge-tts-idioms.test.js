@@ -16,6 +16,11 @@ test('mergeWords keeps the more advanced card and fills empty fields', () => {
   assert.equal(m.meaning, 'm');
   assert.equal(m.sentence, 's1', 'empty sentence filled from the other card');
   assert.equal(m.createdAt, 3);
+  const withContexts = mergeWords(
+    { ...target, contexts: [{ cfi: 'a', sentence: 'first', chapter: '1' }] },
+    { ...other, contexts: [{ cfi: 'b', sentence: 'second', chapter: '2' }] },
+  );
+  assert.equal(withContexts.contexts.length, 2, 'merging cards preserves distinct book contexts');
   assert.equal(pickPrimary({ reps: 1, lastReview: 1 }, { reps: 1, lastReview: 2 }).lastReview, 2);
 });
 
