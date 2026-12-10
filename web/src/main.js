@@ -1,6 +1,7 @@
 import './styles.css';
 import { registerSW } from 'virtual:pwa-register';
 import { initStore, store, navigate } from './lib/store.js';
+import { initAppHeight } from './lib/viewport.js';
 import { initDictionary, dictionaryCount } from './lib/dictionary.js';
 import { renderLibrary } from './views/library.js';
 import { renderOnlineLibrary } from './views/onlineLibrary.js';
@@ -118,6 +119,7 @@ async function route() {
 }
 
 async function boot() {
+  initAppHeight();
   renderShell();
   await initStore();
   window.addEventListener('hashchange', route);
