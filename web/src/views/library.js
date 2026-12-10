@@ -144,11 +144,11 @@ export async function renderLibrary(container) {
       const estimate = book.readingLevelEstimate;
       const recommendation = estimate?.recommendation;
       const friendly = cefrFriendlyLabel(recommendation);
-      const automaticBadge = `تخمین ${friendly || 'سطح کتاب'}`;
+      const automaticBadge = `سطح: ${friendly || 'کتاب'}`;
       const compare = recommendation && choice === 'auto' ? compareCefrLevel(recommendation, store.settings.targetCefrLevel) : null;
       const levelMarkup = choice === 'hidden' ? '' : choice === 'manual'
         ? (manualLevel ? `<button type="button" class="difficulty-badge difficulty-manual" data-level-details="${book.id}" aria-label="سطح انتخابی شما ${cefrUserLabel(manualLevel)} (${manualLevel})؛ نمایش جزئیات تخمین">سطح انتخابی: ${cefrUserLabel(manualLevel)} (${manualLevel})</button>` : '<span class="book-difficulty muted">سطح دستی هنوز انتخاب نشده است.</span>')
-        : recommendation ? `<button type="button" class="difficulty-badge difficulty-estimate" data-level-details="${book.id}" aria-label="جزئیات تخمین سطح برای خواندن ${escapeHtml(automaticBadge)}">${escapeHtml(automaticBadge)}</button>`
+        : recommendation ? `<button type="button" class="difficulty-badge difficulty-estimate" data-level-details="${book.id}" aria-label="جزئیات ${escapeHtml(automaticBadge)} برای خواندن">${escapeHtml(automaticBadge)}</button>`
           : book.cefrEstimateStatus === 'insufficient' ? '<span class="book-difficulty muted">اطلاعات کافی برای تخمین سطح نداریم.</span>'
             : book.cefrEstimateStatus === 'error' ? '<span class="book-difficulty muted">تخمین سطح انجام نشد؛ دفعهٔ بعد دوباره تلاش می‌شود.</span>'
               : '<span class="book-difficulty muted">در حال تخمین نمونهٔ کتاب…</span>';

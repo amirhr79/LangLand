@@ -40,8 +40,8 @@ test('CEFR estimate requires multiple sections and reports sample confidence plu
   const frequencyRanks = new Map([...vocabulary].map((word, index) => [word, index]));
   const estimate = summarizeCefrSample({ sections, frequencyRanks, totalSpineSections: 20, analyzedUniqueWordShare: 0.8 });
   assert.ok(estimate.recommendation.label.startsWith('بین ') || estimate.recommendation.label.startsWith('حدود '));
-  assert.ok(estimate.recommendation.badgeLabel.startsWith('تخمین '));
-  assert.equal(estimate.recommendation.badgeLabel, `تخمین ${cefrFriendlyLabel(estimate.recommendation)}`);
+  assert.ok(estimate.recommendation.badgeLabel.startsWith('سطح: '));
+  assert.equal(estimate.recommendation.badgeLabel, `سطح: ${cefrFriendlyLabel(estimate.recommendation)}`);
   assert.equal(estimate.confidence.value, 'medium');
   assert.equal(estimate.confidence.label, 'نمونهٔ تقریباً کافی');
   assert.equal(estimate.signals.sampleSections, 4);
