@@ -132,11 +132,40 @@ test('daily review goal is included in backup and restored, while consent is not
   assert.equal(settings.externalTranslationConsent, 'yes', 'existing device consent is left untouched');
 });
 
-test('backup round-trip parser keeps source contexts', () => {
+test('backup preserves CEFR target and per-book manual/hide choices without breaking older backups', async () => {
+  const { addBook, getBook, loadSettings, setSetting, updateBook } = await import('../../src/lib/db.js');
+  const { exportBackup } = await import('../../src/lib/backup.js');
+  const id = await addBook({ title: 'A sample novel', fileName: 'novel.epub', fileSize: 123, addedAt: NOW }, new Blob(['book']));
+  await updateBook(id, { cefrLevelChoice: 'manual', manualCefrLevel: 'C1' });
+  await setSetting('targetCefrLevel', 'B1');
+  const exported = JSON.parse(await exportBackup());
+  assert.equal(exported.preferences.targetCefrLevel, 'B1');
+  assert.deepEqual(exported.preferences.bookLevelPreferences, [{
+    title: 'A sample novel', fileName: 'novel.epub', fileSize: 123, choice: 'manual', manualLevel: 'C1',
+  }]);
+
+  await updateBook(id, { cefrLevelChoice: 'auto', manualCefrLevel: '' });
+  await setSetting('targetCefrLevel', 'unset');
+  await importBackup(JSON.stringify({ app: 'langland', version: 2, words: [], preferences: exported.preferences }));
+  assert.equal((await getBook(id)).cefrLevelChoice, 'manual');
+  assert.equal((await getBook(id)).manualCefrLevel, 'C1');
+  assert.equal((await loadSettings()).targetCefrLevel, 'B1');
+
+  const old = parseBackup(JSON.stringify({ app: 'langland', version: 2, words: [] }));
+  assert.equal(old.preferences.targetCefrLevel, null);
+  assert.deepEqual(old.preferences.bookLevelPreferences, []);
+});
+
+test('backup round-trip parser keeps source contexts and restores same-title books by filename', () => {
   const { records } = parseBackup(JSON.stringify({
     app: 'langland', version: 2,
-    words: [{ term: 'bright', contexts: [{ bookTitle: 'A', sentence: 'A bright day.', chapter: 'chapter-1', cfi: 'epubcfi(/6/2)' }] }],
-  }));
+    words: [{ term: 'bright', contexts: [
+      { bookTitle: 'A', bookFileName: 'a.epub', sentence: 'A bright day.', chapter: 'chapter-1', cfi: 'epubcfi(/6/2)' },
+      { bookTitle: 'A', bookFileName: 'a-copy.epub', sentence: 'A bright night.', chapter: 'chapter-2', cfi: 'epubcfi(/6/4)' },
+    ] }],
+  }), [{ id: 7, title: 'A', fileName: 'a.epub' }, { id: 8, title: 'A', fileName: 'a-copy.epub' }]);
+  assert.equal(records[0].contexts.length, 2);
   assert.equal(records[0].contexts[0].sentence, 'A bright day.');
   assert.equal(records[0].contexts[0].chapter, 'chapter-1');
+  assert.deepEqual(records[0].contexts.map((context) => context.bookId), [7, 8]);
 });

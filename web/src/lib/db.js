@@ -272,6 +272,7 @@ export const DEFAULT_SETTINGS = {
   lastBackupAt: null,
   dailyReviewGoal: 0,
   externalTranslationConsent: 'unset',
+  targetCefrLevel: 'unset',
 };
 
 export async function loadSettings() {
@@ -291,6 +292,7 @@ export async function loadSettings() {
     lastBackupAt: map.lastBackupAt ? Number(map.lastBackupAt) : null,
     dailyReviewGoal: Math.max(0, Math.min(100, Number(map.dailyReviewGoal ?? DEFAULT_SETTINGS.dailyReviewGoal) || 0)),
     externalTranslationConsent: ['unset', 'yes', 'no'].includes(map.externalTranslationConsent) ? map.externalTranslationConsent : 'unset',
+    targetCefrLevel: ['unset', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(map.targetCefrLevel) ? map.targetCefrLevel : 'unset',
   };
 }
 

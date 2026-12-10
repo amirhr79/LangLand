@@ -21,6 +21,16 @@ test('mergeWords keeps the more advanced card and fills empty fields', () => {
     { ...other, contexts: [{ cfi: 'b', sentence: 'second', chapter: '2' }] },
   );
   assert.equal(withContexts.contexts.length, 2, 'merging cards preserves distinct book contexts');
+  const contextsWithIdentity = mergeWords(
+    { ...target, contexts: [{ bookId: 1, bookTitle: 'A', sentence: 'Same.', chapter: '1', cfi: 'same' }] },
+    { ...other, contexts: [
+      { bookId: 2, bookTitle: 'B', sentence: 'Same.', chapter: '1', cfi: 'same' },
+      { bookId: 1, bookTitle: 'A', sentence: 'Same.', chapter: '1', cfi: 'same' },
+    ] },
+  );
+  assert.equal(contextsWithIdentity.contexts.length, 2, 'book identity prevents collisions, exact repeats are deduplicated');
+  assert.equal(contextsWithIdentity.contexts[0].bookId, 1);
+  assert.equal(contextsWithIdentity.contexts[1].bookId, 2);
   assert.equal(pickPrimary({ reps: 1, lastReview: 1 }, { reps: 1, lastReview: 2 }).lastReview, 2);
 });
 

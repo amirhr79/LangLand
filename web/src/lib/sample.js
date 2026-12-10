@@ -8,5 +8,5 @@ export async function importSampleBook() {
   if (!res.ok) throw new Error('دریافت کتاب نمونه ممکن نشد');
   const blob = await res.blob();
   const file = new File([blob], 'The_Lantern_in_the_Forest.epub', { type: 'application/epub+zip' });
-  return importEpubFile(file, addBook);
+  return importEpubFile(file, addBook, { bundledSample: true });
 }

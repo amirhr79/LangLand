@@ -614,6 +614,13 @@ body:has(#app.fullscreen) #toast-root { bottom: 24px; }
 .fc-context { display: flex; flex-direction: column; gap: 6px; background: var(--primary-soft); border-radius: var(--r-md); padding: var(--s3); }
 .fc-context-label { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-xs); color: var(--primary-deep); font-weight: 700; }
 .fc-context .fc-sentence { background: var(--card); }
+.fc-context .saved-context { display: flex; flex-direction: column; gap: 4px; }
+.fc-context .saved-context + .saved-context { border-top: 1px solid var(--border); padding-top: var(--s2); }
+.saved-contexts { display: flex; flex-direction: column; gap: var(--s3); }
+.saved-contexts h4 { margin: 0; font-size: var(--fs-sm); }
+.saved-context p { margin: 0; }
+.saved-context .sentence { overflow-wrap: anywhere; }
+.saved-color-note { margin: 0; }
 .fc-book { align-self: flex-start; }
 
 /* ============================================================ پشتیبان‌گیری و نصب */
@@ -727,7 +734,26 @@ body:has(#app.fullscreen) #toast-root { bottom: 24px; }
 .book-example + .book-example { margin-top: var(--s3); }
 .book-example-word { color: var(--primary-deep); background: var(--primary-soft); border-radius: 3px; font-weight: 800; padding: 0 2px; }
 .dict-sheet-actions .btn { min-height: 46px; }
-.book-difficulty { font-size: var(--fs-xs); color: var(--primary-deep); margin: 2px 0 6px; line-height: 1.6; }
+.book-difficulty { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--fs-xs); color: var(--primary-deep); margin: 2px 0 6px; line-height: 1.6; }
+.book-cefr-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; margin: 2px 0 6px; }
+.difficulty-badge { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; border: 1px solid currentColor; border-radius: var(--r-full); padding: 3px 10px; font: inherit; font-size: var(--fs-xs); font-weight: 700; white-space: nowrap; cursor: pointer; }
+.difficulty-estimate { color: var(--primary-deep); background: var(--primary-soft); }
+.difficulty-manual { color: #58349b; background: var(--accent-soft); }
+.cefr-level-hint { color: #815808; font-size: var(--fs-xs); }
+.book-level-btn { color: var(--primary-deep); }
+.book-level-btn:hover { background: var(--primary-soft); }
+.cefr-details > p { line-height: 1.8; }
+.cefr-book-name { font-weight: 700; }
+.cefr-recommendation, .cefr-confidence { padding: var(--s3); background: var(--primary-soft); border-radius: var(--r-md); margin: var(--s3) 0; }
+.cefr-recommendation > b { color: var(--primary-deep); font-size: var(--fs-lg); }
+.cefr-recommendation p, .cefr-confidence p { margin: var(--s2) 0 0; }
+.cefr-details section { margin-top: var(--s4); }
+.cefr-details h4 { margin: 0 0 var(--s2); }
+.cefr-details ul { margin: 0; padding-inline-start: 1.5rem; }
+.cefr-details li { margin-bottom: var(--s1); }
+.cefr-confidence small { color: var(--muted); }
+.cefr-user-comparison { padding: var(--s3); border-inline-start: 3px solid var(--green); background: var(--green-soft); border-radius: var(--r-sm); }
+.cefr-user-comparison.is-challenge { border-inline-start-color: var(--amber); background: var(--amber-soft); }
 .estimate-help { margin: 0 0 var(--s3); color: var(--muted); font-size: var(--fs-xs); }
 .estimate-help summary { cursor: pointer; color: var(--primary-deep); font-weight: 700; }
 .estimate-help p { margin: var(--s2) 0; line-height: 1.8; }

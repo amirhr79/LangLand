@@ -16,6 +16,31 @@ export function pickPrimary(a, b) {
   return (Number(a.createdAt) || 0) <= (Number(b.createdAt) || 0) ? a : b;
 }
 
+/** کلید زمینه، با هویت کتاب و هر سه دادهٔ جمله/بخش/موقعیت. */
+export function contextKey(context = {}) {
+  const bookIdentity = Number(context.bookId) > 0
+    ? `id:${context.bookId}`
+    : context.bookFileName ? `file:${context.bookFileName}` : `title:${context.bookTitle || ''}`;
+  return JSON.stringify([
+    bookIdentity,
+    context.sentence || '',
+    context.chapter || '',
+    context.cfi || '',
+  ]);
+}
+
+/** ادغام بدون تکثیر زمینهٔ یکسان؛ ترتیب ورودی حفظ می‌شود. */
+export function mergeContexts(...lists) {
+  const seen = new Set();
+  return lists.flat().filter((context) => {
+    if (!context || typeof context !== 'object') return false;
+    const key = contextKey(context);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(-20);
+}
+
 /**
  * دو کارت را ادغام می‌کند. شناسه و bookId از `target` (کارتی که در پایگاه داده
  * می‌ماند) گرفته می‌شود؛ زمان‌بندی FSRS از کارت پیشروتر.
@@ -27,10 +52,7 @@ export function mergeWords(target, other) {
   for (const field of ['meaning', 'sentence', 'cfi', 'chapter', 'bookTitle']) {
     if (!merged[field] && secondary[field]) merged[field] = secondary[field];
   }
-  const contexts = [...(target.contexts || []), ...(other.contexts || [])];
-  merged.contexts = contexts.filter((item, index, all) => all.findIndex((otherContext) =>
-    otherContext.cfi === item.cfi && otherContext.sentence === item.sentence && otherContext.chapter === item.chapter,
-  ) === index).slice(-20);
+  merged.contexts = mergeContexts(target.contexts || [], other.contexts || []);
   merged.createdAt = Math.min(Number(target.createdAt) || Infinity, Number(other.createdAt) || Infinity);
   if (!Number.isFinite(merged.createdAt)) merged.createdAt = Date.now();
   merged.id = target.id;
