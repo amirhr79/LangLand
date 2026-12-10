@@ -231,7 +231,7 @@ function recommendationForScore(score, confidence) {
   const rounded = clamp(Math.round(score), 0, CEFR_LEVELS.length - 1);
   if (confidence === 'high' && Math.abs(score - rounded) <= 0.30) {
     const level = CEFR_LEVELS[rounded];
-    return { kind: 'around', startLevel: level.code, endLevel: level.code, label: `حدود ${level.code}`, badgeLabel: `تخمین ${level.userLabel}` };
+    return { kind: 'around', startLevel: level.code, endLevel: level.code, label: `حدود ${level.code}`, badgeLabel: `سطح: ${level.userLabel}` };
   }
   let lower = clamp(Math.floor(score), 0, CEFR_LEVELS.length - 1);
   let upper = clamp(Math.ceil(score), 0, CEFR_LEVELS.length - 1);
@@ -246,7 +246,7 @@ function recommendationForScore(score, confidence) {
     startLevel: CEFR_LEVELS[lower].code,
     endLevel: CEFR_LEVELS[upper].code,
     label: `بین ${CEFR_LEVELS[lower].code} و ${CEFR_LEVELS[upper].code}`,
-    badgeLabel: `تخمین ${CEFR_LEVELS[lower].userLabel} تا ${CEFR_LEVELS[upper].userLabel}`,
+    badgeLabel: `سطح: ${CEFR_LEVELS[lower].userLabel} تا ${CEFR_LEVELS[upper].userLabel}`,
   };
 }
 

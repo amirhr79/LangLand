@@ -401,7 +401,7 @@ try {
   const automaticBadge = firstBookCard.locator('.difficulty-estimate');
   await automaticBadge.waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
   const automaticBadgeText = await automaticBadge.textContent().catch(() => '');
-  check('automatic book badge explicitly identifies a friendly estimate without raw CEFR codes', automaticBadgeText.startsWith('تخمین ')
+  check('automatic book badge shows the friendly reading level without raw CEFR codes', automaticBadgeText.startsWith('سطح: ')
     && !/\b(?:A1|A2|B1|B2|C1|C2)\b/.test(automaticBadgeText));
   const titleButton = firstBookCard.locator('[data-open-reader]');
   await titleButton.focus();
