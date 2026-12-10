@@ -216,7 +216,8 @@ h1, h2, h3 { margin: 0; line-height: 1.35; }
 }
 .book-progress { height: 5px; background: #e8edf3; border-radius: 3px; overflow: hidden; }
 .book-progress-bar { height: 100%; background: var(--primary); border-radius: 3px; }
-.book-progress-label { font-size: var(--fs-xs); color: var(--muted); display: block; margin-top: 5px; }
+.book-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-top: 5px; }
+.book-progress-label { font-size: var(--fs-xs); color: var(--muted); display: block; }
 .book-delete { position: absolute; top: 6px; inset-inline-start: 6px; background: rgba(0, 0, 0, 0.45); color: #fff; width: 32px; height: 32px; }
 .book-delete:hover { background: var(--red); }
 
@@ -241,21 +242,29 @@ h1, h2, h3 { margin: 0; line-height: 1.35; }
   background: var(--card); border: 1px solid var(--border); border-radius: var(--r-lg);
   box-shadow: var(--shadow-sm); overflow: hidden; display: flex; flex-direction: column; min-width: 0;
 }
+.online-book-media { display: block; }
 .online-book-cover { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; display: block; background: #e8edf3; }
 .online-book-cover.book-cover-fallback { height: 190px; aspect-ratio: auto; background: linear-gradient(145deg, #edf4fa, #d9e6f2); }
 .online-book-info { display: flex; flex: 1; flex-direction: column; align-items: flex-start; padding: var(--s3); min-width: 0; }
 .online-book-info .book-title { margin-bottom: 4px; }
 .online-book-info .book-author { margin-bottom: var(--s2); }
-.online-book-description {
-  color: var(--muted); font-size: var(--fs-sm); margin: 0 0 var(--s3); line-height: 1.7;
-  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+.online-book-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: var(--s2); }
+.level-chip {
+  display: inline-flex; align-items: center; border-radius: var(--r-full); padding: 2px 10px;
+  background: var(--primary-soft); color: var(--primary-deep); border: 1px solid #cfe0f2;
+  font-size: var(--fs-xs); font-weight: 700; white-space: nowrap;
 }
-.online-book-attribution { font-size: var(--fs-xs); color: var(--muted); margin: 0 0 var(--s2); line-height: 1.5; }
-.online-book-meta { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; font-size: var(--fs-xs); color: var(--muted); margin-top: auto; }
+.meta-chip { font-size: var(--fs-xs); color: var(--muted); }
+.online-book-description {
+  color: var(--muted); font-size: var(--fs-sm); margin: 0 0 var(--s2); line-height: 1.7;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.online-book-license { width: 100%; font-size: var(--fs-xs); color: var(--muted); margin-bottom: var(--s2); }
+.online-book-license summary { cursor: pointer; color: var(--primary-deep); font-weight: 700; padding: 4px 0; }
+.online-book-attribution { font-size: var(--fs-xs); color: var(--muted); margin: 4px 0 var(--s2); line-height: 1.6; }
+.online-book-meta { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; font-size: var(--fs-xs); color: var(--muted); }
 .online-book-meta a { color: var(--primary-deep); text-decoration: underline; }
-.online-book-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: var(--s2); }
-.online-book-tags .chip { padding: 2px 9px; font-size: var(--fs-xs); }
-.online-book-actions { display: flex; width: 100%; margin-top: var(--s3); }
+.online-book-actions { display: flex; width: 100%; margin-top: auto; padding-top: var(--s2); }
 .online-book-actions .btn { width: 100%; }
 .online-footnote { font-size: var(--fs-xs); color: var(--muted); margin: var(--s4) 0 0; text-align: center; }
 
@@ -685,7 +694,7 @@ body:has(#app.fullscreen) #toast-root { bottom: 24px; }
 @media (min-width: 720px) {
   .home-row { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: stretch; }
 }
-.book-actions { display: flex; justify-content: flex-end; margin-top: var(--s1); }
+.book-actions { display: flex; justify-content: flex-end; margin-top: 0; }
 .book-delete-btn { width: var(--touch-min); height: var(--touch-min); color: var(--muted); }
 .book-delete-btn:hover { color: var(--red); background: var(--red-soft); }
 .import-error { margin-bottom: var(--s4); }
@@ -746,7 +755,7 @@ body:has(#app.fullscreen) #toast-root { bottom: 24px; }
 .dict-sheet-actions .btn { min-height: 46px; }
 .book-difficulty { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--fs-xs); color: var(--primary-deep); margin: 2px 0 6px; line-height: 1.6; }
 .book-cefr-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; margin: 2px 0 6px; }
-.difficulty-badge { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; border: 1px solid currentColor; border-radius: var(--r-full); padding: 3px 10px; font: inherit; font-size: var(--fs-xs); font-weight: 700; white-space: nowrap; cursor: pointer; }
+.difficulty-badge { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; max-width: 100%; border: 1px solid currentColor; border-radius: var(--r-full); padding: 3px 10px; font: inherit; font-size: var(--fs-xs); font-weight: 700; line-height: 1.5; text-align: center; cursor: pointer; }
 .difficulty-estimate { color: var(--primary-deep); background: var(--primary-soft); }
 .difficulty-manual { color: #58349b; background: var(--accent-soft); }
 .cefr-level-hint { color: #815808; font-size: var(--fs-xs); }
@@ -778,3 +787,37 @@ body:has(#app.fullscreen) #toast-root { bottom: 24px; }
   .daily-goal-copy { align-items: flex-start; flex-direction: column; }
 }
 .book-word-count { color: var(--muted); font-size: var(--fs-xs); margin: 2px 0 6px; }
+
+/* ============================================================ گوشی: کارت‌های کتاب به فهرست عمودی
+   در عرض کم، گرید دوستونی کارت‌ها را شلوغ و برچسب سطح را پهن‌تر از کارت می‌کرد. */
+@media (max-width: 560px) {
+  .book-grid { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+  .book-card { flex-direction: row; align-items: stretch; }
+  .book-card .book-cover { width: 84px; flex: 0 0 84px; aspect-ratio: auto; height: auto; }
+  .book-card .book-info { display: flex; flex-direction: column; justify-content: center; padding: var(--s3); }
+  .book-card .book-author { margin-bottom: var(--s2); }
+  .book-card .book-word-count { margin: 0 0 4px; }
+  .book-card .book-cefr-summary { margin: 0 0 6px; }
+  .online-book-card { flex-direction: row; align-items: stretch; }
+  .online-book-media { flex: 0 0 84px; }
+  .online-book-media .book-cover { height: 100%; aspect-ratio: auto; }
+  .online-book-description { -webkit-line-clamp: 2; }
+  .drop-zone { padding: var(--s4); gap: var(--s1); }
+  .drop-zone .icon { width: 22px; height: 22px; }
+  /* در گوشی، فهرست کتاب‌ها بلافاصله بعد از کارت «ادامهٔ مطالعه» می‌آید و آمار و
+     ناحیهٔ بارگذاری به پایین صفحه منتقل می‌شوند تا صفحه شلوغ نباشد. */
+  .library-page { display: flex; flex-direction: column; }
+  .library-page > .page-head { order: 0; }
+  .library-page > .empty-hero { order: 1; }
+  .library-page > .home-row { order: 2; }
+  .library-page > #quick-start { order: 3; }
+  .library-page > .chips { order: 4; }
+  .library-page > .book-grid,
+  .library-page > .empty-filter { order: 5; }
+  .library-page > .progress-card { order: 6; }
+  .library-page > .estimate-help { order: 7; }
+  .library-page > .drop-zone { order: 8; }
+  .library-page > .import-error { order: 9; }
+  .review-due-card { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--s2); }
+  .review-due-text p { display: none; }
+}

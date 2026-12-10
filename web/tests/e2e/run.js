@@ -1,8 +1,9 @@
 import { mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { launchBrowser } from './browser.js';
 
 const BASE = process.env.E2E_BASE_URL || 'http://localhost:4173';
-const OUT = new URL('../test-results/', import.meta.url).pathname;
+const OUT = fileURLToPath(new URL('../test-results/', import.meta.url));
 mkdirSync(OUT, { recursive: true });
 
 let failures = 0;

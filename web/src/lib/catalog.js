@@ -10,6 +10,7 @@ export const MAX_EPUB_BYTES = 100 * 1024 * 1024;
 
 const ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SHA256_RE = /^[a-f0-9]{64}$/i;
+const CEFR_CODES = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
 
 const BUILD_CATALOG_URL = String(import.meta.env?.VITE_LANG_LAND_CATALOG_URL || '').trim();
 
@@ -130,6 +131,13 @@ function validateBookSummary(value, index) {
   };
   if (!Number.isSafeInteger(book.size) || book.size < 1 || book.size > MAX_EPUB_BYTES) {
     throw new Error(`اندازهٔ کتاب «${book.id}» در فهرست معتبر نیست.`);
+  }
+  if (value.cefrLevel != null && value.cefrLevel !== '') {
+    const code = String(value.cefrLevel).toUpperCase();
+    if (!CEFR_CODES.includes(code)) {
+      throw new Error(`سطح «${field}.cefrLevel» باید یکی از A1 تا C2 باشد.`);
+    }
+    book.cefrLevel = code;
   }
   if (value.cover != null && value.cover !== '') book.cover = validateRelativePath(value.cover, `${field}.cover`);
   return book;

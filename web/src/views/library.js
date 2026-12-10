@@ -159,12 +159,14 @@ export async function renderLibrary(container) {
             <h3 class="book-title"><button type="button" class="book-open-btn" data-open-reader="${book.id}" dir="auto">${escapeHtml(book.title)}</button></h3>
             <p class="book-author" dir="auto">${escapeHtml(book.author || 'نویسنده نامشخص')}</p>
             ${bookWords.length ? `<p class="book-word-count">${faDigits(bookWords.length)} واژهٔ ذخیره‌شده${reviewedBookWords ? ` · ${faDigits(reviewedBookWords)} مرورشده` : ''}</p>` : ''}
-            ${choice === 'hidden' ? '' : `<div class="book-cefr-summary">${levelMarkup}${compare?.far ? '<span class="cefr-level-hint">ممکن است برای سطح انتخابی شما چالش‌برانگیز باشد؛ شروع مطالعه آزاد است.</span>' : ''}</div>`}
+            ${choice === 'hidden' ? '' : `<div class="book-cefr-summary">${levelMarkup}${compare?.far ? '<span class="cefr-level-hint">شاید کمی چالش‌برانگیز باشد</span>' : ''}</div>`}
             <div class="book-progress"><div class="book-progress-bar" style="width:${pct}%"></div></div>
-            <span class="book-progress-label">${faDigits(pct)}٪ خوانده شده</span>
-            <div class="book-actions">
-              <button type="button" class="icon-btn book-level-btn" data-level-settings="${book.id}" aria-label="تنظیم سطح پیشنهادی کتاب «${escapeHtml(book.title)}»">${icon('settings', 17)}</button>
-              <button type="button" class="icon-btn book-delete-btn" data-delete="${book.id}" aria-label="حذف کتاب «${escapeHtml(book.title)}»">${icon('trash', 17)}</button>
+            <div class="book-foot">
+              <span class="book-progress-label">${faDigits(pct)}٪ خوانده شده</span>
+              <div class="book-actions">
+                <button type="button" class="icon-btn book-level-btn" data-level-settings="${book.id}" aria-label="تنظیم سطح پیشنهادی کتاب «${escapeHtml(book.title)}»">${icon('settings', 17)}</button>
+                <button type="button" class="icon-btn book-delete-btn" data-delete="${book.id}" aria-label="حذف کتاب «${escapeHtml(book.title)}»">${icon('trash', 17)}</button>
+              </div>
             </div>
           </div>
         </article>`;

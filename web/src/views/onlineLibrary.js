@@ -1,5 +1,5 @@
 import { listBooks, getBookFile } from '../lib/db.js';
-import { estimateAndStoreDifficulty } from '../lib/epubDifficulty.js';
+import { estimateAndStoreDifficulty, cefrUserLabel } from '../lib/epubDifficulty.js';
 import { navigate } from '../lib/store.js';
 import { icon } from '../components/icons.js';
 import { emptyState, escapeHtml, toast } from '../components/ui.js';
@@ -88,24 +88,31 @@ export function renderOnlineLibrary(container) {
       const cover = coverUrl
         ? `<img class="book-cover online-book-cover" src="${escapeHtml(coverUrl)}" alt="جلد ${escapeHtml(book.title)}" loading="lazy" referrerpolicy="no-referrer" />`
         : `<div class="book-cover book-cover-fallback online-book-cover">${icon('book', 36)}</div>`;
-      const tags = book.tags.length ? `<div class="online-book-tags">${book.tags.slice(0, 4).map((tag) => `<span class="chip">${escapeHtml(tag)}</span>`).join('')}</div>` : '';
+      const level = book.cefrLevel
+        ? `<span class="level-chip" title="سطح تقریبی بر پایهٔ استاندارد CEFR: ${escapeHtml(book.cefrLevel)}">سطح: ${escapeHtml(cefrUserLabel(book.cefrLevel))}</span>`
+        : '';
       const action = localBook
         ? `<button class="btn btn-primary btn-small" data-open-book="${localBook.id}">${icon('book', 16)} خواندن</button>`
         : `<button class="btn btn-primary btn-small" data-download-book="${escapeHtml(book.id)}">${icon('download', 16)} افزودن به کتابخانه</button>`;
       return `
         <article class="online-book-card" data-book-id="${escapeHtml(book.id)}">
-          ${cover}
+          <div class="online-book-media">${cover}</div>
           <div class="online-book-info">
             <h2 class="book-title" dir="auto">${escapeHtml(book.title)}</h2>
             <p class="book-author" dir="auto">${escapeHtml(book.authors.join('، '))}</p>
-            <p class="online-book-description">${escapeHtml(book.description || 'توضیحی برای این کتاب ثبت نشده است.')}</p>
-            <p class="online-book-attribution">${escapeHtml(book.license.attribution)}</p>
-            <div class="online-book-meta">
-              <span>${escapeHtml(book.language.toUpperCase())} · ${formatBytes(book.size)}</span>
-              <a href="${escapeHtml(book.sourceUrl)}" target="_blank" rel="noopener noreferrer">منبع کتاب</a>
-              <a href="${escapeHtml(book.license.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(book.license.name)}</a>
+            <div class="online-book-badges">
+              ${level}
+              <span class="meta-chip">${escapeHtml(book.language.toUpperCase())} · ${formatBytes(book.size)}</span>
             </div>
-            ${tags}
+            <p class="online-book-description">${escapeHtml(book.description || 'توضیحی برای این کتاب ثبت نشده است.')}</p>
+            <details class="online-book-license">
+              <summary>مجوز و منبع</summary>
+              <p class="online-book-attribution">${escapeHtml(book.license.attribution)}</p>
+              <div class="online-book-meta">
+                <a href="${escapeHtml(book.sourceUrl)}" target="_blank" rel="noopener noreferrer">منبع کتاب</a>
+                <a href="${escapeHtml(book.license.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(book.license.name)}</a>
+              </div>
+            </details>
             <div class="online-book-actions">${action}</div>
           </div>
         </article>`;

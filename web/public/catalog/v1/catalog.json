@@ -13,6 +13,7 @@
         "Lewis Carroll"
       ],
       "language": "en",
+      "cefrLevel": "B1",
       "description": "ماجرای آلیس که وارد دنیایی خیال‌انگیز با شخصیت‌ها و اتفاق‌های نامتعارف می‌شود.",
       "size": 136761,
       "sourceUrl": "https://www.gutenberg.org/ebooks/11",
@@ -37,6 +38,7 @@
         "Jane Austen"
       ],
       "language": "en",
+      "cefrLevel": "C1",
       "description": "رمان جین آستن دربارهٔ خانوادهٔ بنت، جایگاه اجتماعی و رابطهٔ الیزابت و دارسی.",
       "size": 558373,
       "sourceUrl": "https://www.gutenberg.org/ebooks/1342",
@@ -61,6 +63,7 @@
         "Arthur Conan Doyle"
       ],
       "language": "en",
+      "cefrLevel": "B2",
       "description": "مجموعه‌ای از پرونده‌های کارآگاهی شرلوک هولمز و همراهش دکتر واتسون.",
       "size": 311604,
       "sourceUrl": "https://www.gutenberg.org/ebooks/1661",
@@ -85,6 +88,7 @@
         "Mary Wollstonecraft Shelley"
       ],
       "language": "en",
+      "cefrLevel": "C1",
       "description": "رمان گوتیک مری شلی دربارهٔ ویکتور فرانکنشتاین و پیامدهای آفرینش موجودی زنده.",
       "size": 356351,
       "sourceUrl": "https://www.gutenberg.org/ebooks/84",
@@ -109,6 +113,7 @@
         "Mark Twain"
       ],
       "language": "en",
+      "cefrLevel": "B2",
       "description": "ماجراهای تام سایر و دوستانش در شهری کوچک در کنار رود می‌سی‌سی‌پی.",
       "size": 288751,
       "sourceUrl": "https://www.gutenberg.org/ebooks/74",
@@ -133,6 +138,7 @@
         "Herman Melville"
       ],
       "language": "en",
+      "cefrLevel": "C2",
       "description": "رمان دریایی هرمان ملویل دربارهٔ سفر کشتی پکوئود و تعقیب نهنگ سفید.",
       "size": 727453,
       "sourceUrl": "https://www.gutenberg.org/ebooks/2701",
