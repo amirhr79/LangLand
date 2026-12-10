@@ -1,7 +1,7 @@
 import { listBooks, getBookFile, deleteBook, addBook, listWords, listReviews, updateBook } from '../lib/db.js';
 import { importEpubFile } from '../lib/epub.js';
 import { importSampleBook } from '../lib/sample.js';
-import { estimateAndStoreDifficulty, isCefrAnalysisCurrent, compareCefrLevel, CEFR_LEVELS } from '../lib/epubDifficulty.js';
+import { estimateAndStoreDifficulty, isCefrAnalysisCurrent, compareCefrLevel, CEFR_LEVELS, cefrFriendlyLabel, cefrUserLabel } from '../lib/epubDifficulty.js';
 import { store, navigate } from '../lib/store.js';
 import { computeProgress } from '../lib/progress.js';
 import { icon } from '../components/icons.js';
@@ -78,10 +78,11 @@ function matchesBookFilter(book, filter) {
 const inFlightEstimates = new Map();
 const cefrChoiceModes = ['auto', 'manual', 'hidden'];
 const cefrChoiceLabels = { auto: 'نمایش تخمین خودکار', manual: 'نمایش سطحی که خودم انتخاب می‌کنم', hidden: 'سطح نمایش داده نشود' };
+const CEFR_LABEL_EXPLANATION = 'برچسب‌های خیلی ساده/ساده/متوسط/نسبتاً سخت/سخت/خیلی سخت نمایش ساده‌شدهٔ همان معیار A1 تا C2 هستند: خیلی ساده=A1، ساده=A2، متوسط=B1، نسبتاً سخت=B2، سخت=C1، خیلی سخت=C2.';
 
 function percent(value) { return faDigits(Math.round((Number(value) || 0) * 100)); }
 function cefrOptionList(selected = '') {
-  return CEFR_LEVELS.map((level) => `<option value="${level.code}" ${level.code === selected ? 'selected' : ''}>${level.code} — ${escapeHtml(level.title)}</option>`).join('');
+  return CEFR_LEVELS.map((level) => `<option value="${level.code}" ${level.code === selected ? 'selected' : ''}>${level.code} — ${escapeHtml(level.userLabel)}</option>`).join('');
 }
 
 export async function renderLibrary(container) {
@@ -142,10 +143,12 @@ export async function renderLibrary(container) {
       const manualLevel = CEFR_LEVELS.some((level) => level.code === book.manualCefrLevel) ? book.manualCefrLevel : null;
       const estimate = book.readingLevelEstimate;
       const recommendation = estimate?.recommendation;
+      const friendly = cefrFriendlyLabel(recommendation);
+      const automaticBadge = `تخمین ${friendly || 'سطح کتاب'}`;
       const compare = recommendation && choice === 'auto' ? compareCefrLevel(recommendation, store.settings.targetCefrLevel) : null;
       const levelMarkup = choice === 'hidden' ? '' : choice === 'manual'
-        ? (manualLevel ? `<button type="button" class="difficulty-badge difficulty-manual" data-level-details="${book.id}" aria-label="سطح انتخابی شما ${manualLevel}؛ نمایش جزئیات تخمین">سطح انتخابی: ${manualLevel}</button>` : '<span class="book-difficulty muted">سطح دستی هنوز انتخاب نشده است.</span>')
-        : estimate?.recommendation ? `<button type="button" class="difficulty-badge difficulty-estimate" data-level-details="${book.id}" aria-label="جزئیات تخمین سطح برای خواندن ${escapeHtml(estimate.recommendation.badgeLabel || estimate.recommendation.label)}">${escapeHtml(estimate.recommendation.badgeLabel || estimate.recommendation.label)}</button>`
+        ? (manualLevel ? `<button type="button" class="difficulty-badge difficulty-manual" data-level-details="${book.id}" aria-label="سطح انتخابی شما ${cefrUserLabel(manualLevel)} (${manualLevel})؛ نمایش جزئیات تخمین">سطح انتخابی: ${cefrUserLabel(manualLevel)} (${manualLevel})</button>` : '<span class="book-difficulty muted">سطح دستی هنوز انتخاب نشده است.</span>')
+        : recommendation ? `<button type="button" class="difficulty-badge difficulty-estimate" data-level-details="${book.id}" aria-label="جزئیات تخمین سطح برای خواندن ${escapeHtml(automaticBadge)}">${escapeHtml(automaticBadge)}</button>`
           : book.cefrEstimateStatus === 'insufficient' ? '<span class="book-difficulty muted">اطلاعات کافی برای تخمین سطح نداریم.</span>'
             : book.cefrEstimateStatus === 'error' ? '<span class="book-difficulty muted">تخمین سطح انجام نشد؛ دفعهٔ بعد دوباره تلاش می‌شود.</span>'
               : '<span class="book-difficulty muted">در حال تخمین نمونهٔ کتاب…</span>';
@@ -210,7 +213,7 @@ export async function renderLibrary(container) {
           ${progress.dueCount > 0 ? reviewDueHtml(progress.dueCount) : ''}
         </div>
         ${progressHtml(progress)}
-        <details class="estimate-help"><summary>سطح پیشنهادی برای خواندن بر چه اساسی است؟</summary><p>این برچسب، تخمینی از متن نمونهٔ همین EPUB است؛ نه آزمون توانایی شما و نه سطح رسمی ناشر. نمونه از حداکثر ۸ بخشِ پراکنده در طول کتاب برداشته می‌شود. در نبود فهرست واژگان CEFR با مجوز مناسب و کالیبراسیون معتبر، برنامه از چند جانشین تقریبی استفاده می‌کند: پیدا/پیدانشدن واژه در دیکشنری آفلاین (۵۰٪ وزن)، طول جمله (۲۵٪)، نشانه‌های جملهٔ پیچیده (۱۵٪) و اصطلاح‌های شناخته‌شده (۱۰٪). برچسب‌های حدود A1 تا C2 استاندارد CEFR نیستند و نباید معادل آستانهٔ رسمی دانسته شوند. اطمینان فقط به تعداد و پراکندگی بخش‌ها و هم‌سویی نشانه‌ها مربوط است، نه تضمین دقت CEFR. اگر نمونه کافی نباشد، سطح حدس زده نمی‌شود. تخمین در پس‌زمینه انجام می‌شود؛ خواندن یا دسترسی به کتاب را مسدود نمی‌کند.</p></details>
+        <details class="estimate-help"><summary>سطح پیشنهادی برای خواندن بر چه اساسی است؟</summary><p>این برچسب، تخمینی از متن نمونهٔ همین EPUB است؛ نه آزمون توانایی شما و نه سطح رسمی ناشر. نمونه از حداکثر ۸ بخشِ پراکنده در طول کتاب برداشته می‌شود. در نبود فهرست واژگان CEFR با مجوز مناسب و کالیبراسیون معتبر، برنامه از چند جانشین تقریبی استفاده می‌کند: پیدا/پیدانشدن واژه در دیکشنری آفلاین (۵۰٪ وزن)، طول جمله (۲۵٪)، نشانه‌های جملهٔ پیچیده (۱۵٪) و اصطلاح‌های شناخته‌شده (۱۰٪). برچسب‌های حدود A1 تا C2 استاندارد CEFR نیستند و نباید معادل آستانهٔ رسمی دانسته شوند. اطمینان فقط به تعداد و پراکندگی بخش‌ها و هم‌سویی نشانه‌ها مربوط است، نه تضمین دقت CEFR. اگر نمونه کافی نباشد، سطح حدس زده نمی‌شود. ${CEFR_LABEL_EXPLANATION} تخمین در پس‌زمینه انجام می‌شود؛ خواندن یا دسترسی به کتاب را مسدود نمی‌کند.</p></details>
         <div class="drop-zone" id="drop-zone">
           ${icon('upload', 28)}
           <p>فایل EPUB را اینجا رها کنید، یا <button class="link-btn" id="sample-btn">کتاب نمونه را اضافه کنید</button></p>
@@ -315,24 +318,33 @@ export async function renderLibrary(container) {
     }) : [];
     const comparison = recommendation ? compareCefrLevel(recommendation, store.settings.targetCefrLevel) : null;
     const signals = estimate?.signals;
+    const dictionaryCoverageLabel = signals?.dictionaryCoverage == null
+      ? 'در این بخش واژهٔ نمونه‌شده‌ای برای بررسی پوشش دیکشنری در دسترس نبود'
+      : `از توکن‌های واژه‌های نمونه‌شده در لایه‌های بسامد، ${percent(signals.dictionaryCoverage)}٪ در دیکشنری آفلاین پیدا شد`;
+    const friendly = cefrFriendlyLabel(recommendation);
+    const startLevel = recommendation?.startLevel || '';
+    const endLevel = recommendation?.endLevel || startLevel;
+    const recommendationHeading = recommendation
+      ? `${friendly} (${startLevel === endLevel ? startLevel : `${startLevel}–${endLevel}`})`
+      : '';
     const body = document.createElement('div');
     body.className = 'cefr-details';
     body.innerHTML = `
       <p class="cefr-book-name" dir="auto">${escapeHtml(book.title)}</p>
       ${recommendation ? `
-        <div class="cefr-recommendation"><b>${escapeHtml(recommendation.label)}</b><p>${levels.map((level) => `<span><b>${level.code} — ${escapeHtml(level.title)}:</b> ${escapeHtml(level.description)}</span>`).join('<br>')}</p></div>
+        <div class="cefr-recommendation"><b>${escapeHtml(recommendationHeading)}</b><p>${levels.map((level) => `<span><b>${level.code} — ${escapeHtml(level.userLabel)}:</b> ${escapeHtml(level.description)}</span>`).join('<br>')}</p></div>
         <p><b>چرا؟</b> ${escapeHtml(estimate.reason || 'چند نشانهٔ واژگانی و جمله‌ای از نمونه بررسی شد.')}</p>
         <section class="cefr-confidence"><b>کفایت نمونه برای این تخمین: ${escapeHtml(estimate.confidence?.label || 'نمونهٔ ناکافی')}</b><p>${escapeHtml(estimate.confidence?.reason || 'نمونه محدود است.')}</p><small>این میزان فقط پایداری و گستردگی نمونه را می‌گوید، نه دقت علمیِ برچسب CEFR.</small></section>
         ${signals ? `<section><h4>نشانه‌های بررسی‌شده</h4><ul>
           <li>${faDigits(signals.sampleSections)} بخش از ${faDigits(signals.totalSpineSections)} بخشِ متن نمونه‌گیری شد؛ ${faDigits(signals.sampleTokens)} واژه و ${faDigits(signals.sampleSentences)} جمله.</li>
-          <li>میانگین پوشش واژگانِ بخش‌های نمونه در دیکشنری آفلاین ${percent(signals.dictionaryCoverage)}٪ بود؛ حداکثر ${faDigits(signals.analyzedUniqueWords)} واژهٔ یکتای پرتکرار (پوشش تحلیل ${percent(signals.analyzedTokenShare)}٪ از توکن‌های نمونه) بررسی شد. این فقط جانشین تقریبی است، نه فهرست سطح‌بندی‌شدهٔ CEFR.</li>
+          <li>${dictionaryCoverageLabel}؛ ${faDigits(signals.analyzedUniqueWords)} واژهٔ یکتا بررسی شد (این واژه‌ها ${percent(signals.analyzedTokenShare)}٪ از توکن‌های نمونه را پوشش می‌دهند). این فقط جانشین تقریبی است، نه فهرست سطح‌بندی‌شدهٔ CEFR.</li>
           <li>میانگین طول جمله: ${faDigits(Number(signals.averageSentenceWords || 0).toFixed(1))} واژه؛ ${percent(signals.longSentenceShare)}٪ جمله‌ها بلند بودند.</li>
           <li>${percent(signals.complexSentenceShare)}٪ جمله‌ها نشانهٔ پیوندهای پیچیده داشتند؛ ${faDigits(signals.knownIdiomSentences)} جملهٔ دارای اصطلاح شناخته‌شده دیده شد.</li>
         </ul></section>` : ''}
         <section><h4>سبک متن (جدا از سطح واژگان)</h4><ul>${(estimate.styleNotes || []).map((note) => `<li>${escapeHtml(note)}</li>`).join('')}</ul></section>
         ${comparison ? `<p class="cefr-user-comparison ${comparison.far ? 'is-challenge' : ''}">${escapeHtml(comparison.message)}</p>` : ''}
       ` : '<p class="notice notice-warn">اطلاعات کافی برای تخمین سطح نداریم. کتاب همچنان قابل‌خواندن است.</p>'}
-      <p class="muted small">عنوان این پنل «سطح پیشنهادی برای خواندن» است: تخمینی از نمونه‌های پراکندهٔ همین EPUB، نه آزمون سطح شما و نه سطح رسمی ناشر. دادهٔ فعلی برنامه فهرست واژگان CEFR با مجوز و کالیبراسیون معتبر ندارد؛ از پوشش دیکشنری آفلاین (وزن داخلی ۵۰٪)، طول جمله (۲۵٪)، پیوندهای پیچیده (۱۵٪) و اصطلاح‌های شناخته‌شده (۱۰٪) به‌عنوان نشانه‌های تقریبی استفاده می‌شود. تبدیل این نشانه‌ها به حدود/بازهٔ CEFR کالیبره نشده و هیچ‌کدام آستانهٔ رسمی نیستند. ممکن است نمونه مقدمه، ژانر یا سبک کل کتاب را نمایندگی نکند.</p>`;
+      <p class="muted small">عنوان این پنل «سطح پیشنهادی برای خواندن» است: تخمینی از نمونه‌های پراکندهٔ همین EPUB، نه آزمون سطح شما و نه سطح رسمی ناشر. دادهٔ فعلی برنامه فهرست واژگان CEFR با مجوز و کالیبراسیون معتبر ندارد؛ از پوشش دیکشنری آفلاین (وزن داخلی ۵۰٪)، طول جمله (۲۵٪)، پیوندهای پیچیده (۱۵٪) و اصطلاح‌های شناخته‌شده (۱۰٪) به‌عنوان نشانه‌های تقریبی استفاده می‌شود. تبدیل این نشانه‌ها به حدود/بازهٔ CEFR کالیبره نشده و هیچ‌کدام آستانهٔ رسمی نیستند. ${CEFR_LABEL_EXPLANATION} ممکن است نمونه مقدمه، ژانر یا سبک کل کتاب را نمایندگی نکند.</p>`;
     openModal({
       title: 'سطح پیشنهادی برای خواندن',
       body,
