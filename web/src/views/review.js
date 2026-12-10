@@ -7,6 +7,7 @@ import { speak } from '../lib/tts.js';
 import { icon } from '../components/icons.js';
 import { toast, escapeHtml, emptyState, confirmDialog, isDialogOpen, isEditableTarget } from '../components/ui.js';
 import { openWordDetail } from '../components/wordDetail.js';
+import { findOtherBookExamples } from '../lib/bookExamples.js';
 
 const STATE_META = {
   [State.New]: { label: 'جدید', cls: 'st-new' },
@@ -16,6 +17,28 @@ const STATE_META = {
 };
 
 const SESSION_HORIZON = 10 * 60 * 1000; // کارت‌های با سررسید نزدیک در همین نشست تکرار می‌شوند
+
+function escapeRegExp(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+export function clozeSentence(sentence, term) {
+  const words = String(term || '').trim().split(/\s+/).filter(Boolean).map(escapeRegExp);
+  if (!words.length) return escapeHtml(sentence);
+  const re = new RegExp(`\\b${words.join('\\s+')}\\b`, 'i');
+  const match = re.exec(sentence);
+  if (!match) return escapeHtml(sentence);
+  return `${escapeHtml(sentence.slice(0, match.index))}<span class="fc-cloze" aria-label="جای خالی">_____</span>${escapeHtml(sentence.slice(match.index + match[0].length))}`;
+}
+export function highlightTerm(sentence, term) {
+  const words = String(term || '').trim().split(/\s+/).filter(Boolean).map(escapeRegExp);
+  if (!words.length) return escapeHtml(sentence);
+  const re = new RegExp(`(\\b${words.join('\\s+')}\\b)`, 'ig');
+  let html = '';
+  let last = 0;
+  for (const match of sentence.matchAll(re)) {
+    html += escapeHtml(sentence.slice(last, match.index)) + `<mark class="book-example-word">${escapeHtml(match[0])}</mark>`;
+    last = match.index + match[0].length;
+  }
+  return html + escapeHtml(sentence.slice(last));
+}
 const MAX_ATTEMPTS = 6;
 
 export async function renderReview(container) {
@@ -65,9 +88,10 @@ export async function renderReview(container) {
     const contextHtml = (word.sentence || word.bookTitle) ? `
       <div class="fc-context">
         <span class="fc-context-label">${icon('book', 13)} زمینهٔ واژه در متن</span>
-        ${word.sentence ? `<blockquote class="sentence fc-sentence" dir="ltr">${escapeHtml(word.sentence)}</blockquote>` : ''}
-        ${word.bookTitle ? `<span class="flashcard-book fc-book">${icon('book', 13)} ${escapeHtml(word.bookTitle)}</span>` : ''}
+        ${word.sentence ? `<blockquote class="sentence fc-sentence" dir="ltr">${revealed ? escapeHtml(word.sentence) : clozeSentence(word.sentence, word.term)}</blockquote>` : ''}
+        ${word.bookTitle ? `<span class="flashcard-book fc-book">${icon('book', 13)} ${escapeHtml(word.bookTitle)}${word.chapter ? ` · ${escapeHtml(word.chapter)}` : ''}</span>` : ''}
       </div>` : '';
+    const examplesHtml = revealed ? '<section class="book-examples" id="book-examples" aria-live="polite"><b>در کتاب‌های دیگر</b><p class="muted small">در حال جست‌وجو در کتابخانه…</p></section>' : '';
     container.innerHTML = `
       <div class="review-screen">
         <header class="review-top">
@@ -84,18 +108,17 @@ export async function renderReview(container) {
           ${revealed ? `
             <div class="fc-head">
               <h2 dir="ltr">${escapeHtml(word.term)}</h2>
-              <button class="icon-btn" id="review-speak" aria-label="تلفظ">${icon('volume', 20)}</button>
+              <button class="icon-btn" id="review-speak" aria-label="تلفظ ${escapeHtml(word.term)}">${icon('volume', 20)}</button>
             </div>
             <div class="flashcard-back">
               ${meaningHtml(word.meaning)}
               ${contextHtml}
+              ${examplesHtml}
             </div>
           ` : `
             <div class="flashcard-front">
-              <h2 dir="ltr">${escapeHtml(word.term)}</h2>
-              <button class="icon-btn" id="review-speak" aria-label="تلفظ">${icon('volume', 22)}</button>
-              ${contextHtml}
-              <span class="flashcard-hint">برای دیدن معنی لمس کنید</span>
+              ${contextHtml || '<p class="recall-prompt">واژهٔ موردنظر را به خاطر بیاورید.</p>'}
+              <span class="flashcard-hint">برای آشکارکردن پاسخ و معنی لمس کنید</span>
             </div>
           `}
         </div>
@@ -116,7 +139,18 @@ export async function renderReview(container) {
       </div>`;
 
     container.querySelector('#review-exit').addEventListener('click', () => navigate('#/leitner'));
-    container.querySelector('#review-speak').addEventListener('click', (e) => { e.stopPropagation(); if (!speak(word.term)) toast('تلفظ در دسترس نیست', 'error'); });
+    container.querySelector('#review-speak')?.addEventListener('click', (e) => { e.stopPropagation(); if (!speak(word.term)) toast('تلفظ در دسترس نیست', 'error'); });
+    if (revealed) {
+      const examples = container.querySelector('#book-examples');
+      findOtherBookExamples(word.term, word.bookId).then((items) => {
+        if (!examples?.isConnected) return;
+        examples.innerHTML = `<b>در کتاب‌های دیگر</b>${items.length
+          ? items.map((item) => `<article class="book-example"><span class="flashcard-book">${icon('book', 13)} ${escapeHtml(item.bookTitle)}${item.chapter ? ` · ${escapeHtml(item.chapter)}` : ''}</span><blockquote class="sentence" dir="ltr">${highlightTerm(item.sentence, word.term)}</blockquote></article>`).join('')
+          : '<p class="muted small">در بخش‌های بررسی‌شده از کتاب‌های دیگرِ کتابخانه‌ات نمونه‌ای پیدا نشد.</p>'}`;
+      }).catch(() => {
+        if (examples?.isConnected) examples.innerHTML = '<b>در کتاب‌های دیگر</b><p class="muted small">جست‌وجو کامل نشد؛ می‌توانی بعداً دوباره مرور کنی.</p>';
+      });
+    }
     const card = container.querySelector('#flashcard');
     card.addEventListener('click', () => { if (!revealed) { revealed = true; draw(); } });
     container.querySelectorAll('[data-rate]').forEach((btn) => btn.addEventListener('click', () => rate(Number(btn.dataset.rate))));

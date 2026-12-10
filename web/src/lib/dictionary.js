@@ -73,6 +73,8 @@ function ensureReady() {
   return Promise.reject(new Error('dictionary not initialized'));
 }
 
+export function waitDictionaryReady() { return ensureReady(); }
+
 export function dictionaryLookup(raw) {
   return ensureReady().then(() => rpc('lookup', { raw }));
 }

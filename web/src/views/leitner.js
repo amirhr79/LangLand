@@ -1,4 +1,4 @@
-import { listWords, addWord, findWord } from '../lib/db.js';
+import { listWords, addWord, findWordForUser } from '../lib/db.js';
 import { navigate } from '../lib/store.js';
 import { dictionaryLookup } from '../lib/dictionary.js';
 import { State } from '../lib/fsrs.js';
@@ -174,7 +174,7 @@ function openManualAdd(onDone) {
         const term = termInput.value.trim();
         if (!term) { toast('واژه را وارد کنید', 'error'); return; }
         const key = normalizeTerm(term);
-        const existing = await findWord(0, key);
+        const existing = await findWordForUser(key);
         if (existing) { toast('این واژه قبلاً ذخیره شده'); close(); return; }
         const now = Date.now();
         await addWord({

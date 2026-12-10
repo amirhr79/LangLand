@@ -2,25 +2,28 @@ import { openDB } from 'idb';
 import { mergeWords, isSameCard } from './wordMerge.js';
 
 const DB_NAME = 'langland-web';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise;
 
 export function getDB() {
   if (!dbPromise) {
     dbPromise = openDB(DB_NAME, DB_VERSION, {
-      upgrade(db) {
-        const books = db.createObjectStore('books', { keyPath: 'id', autoIncrement: true });
-        books.createIndex('addedAt', 'addedAt');
-        db.createObjectStore('files', { keyPath: 'id' });
-        const words = db.createObjectStore('words', { keyPath: 'id', autoIncrement: true });
-        words.createIndex('by_book', 'bookId');
-        words.createIndex('by_key', 'lookupKey');
-        words.createIndex('by_due', 'due');
-        words.createIndex('by_book_key', ['bookId', 'lookupKey'], { unique: true });
-        const reviews = db.createObjectStore('reviews', { keyPath: 'id', autoIncrement: true });
-        reviews.createIndex('by_word', 'wordId');
-        db.createObjectStore('settings', { keyPath: 'key' });
+      upgrade(db, oldVersion, _newVersion, transaction) {
+        if (oldVersion < 1) {
+          const books = db.createObjectStore('books', { keyPath: 'id', autoIncrement: true });
+          books.createIndex('addedAt', 'addedAt');
+          db.createObjectStore('files', { keyPath: 'id' });
+          const words = db.createObjectStore('words', { keyPath: 'id', autoIncrement: true });
+          words.createIndex('by_book', 'bookId');
+          words.createIndex('by_key', 'lookupKey');
+          words.createIndex('by_due', 'due');
+          words.createIndex('by_book_key', ['bookId', 'lookupKey'], { unique: true });
+          const reviews = db.createObjectStore('reviews', { keyPath: 'id', autoIncrement: true });
+          reviews.createIndex('by_word', 'wordId');
+          db.createObjectStore('settings', { keyPath: 'key' });
+        }
+        if (oldVersion < 2) transaction.objectStore('reviews').createIndex('by_reviewed_at', 'reviewedAt');
       },
     });
   }
@@ -110,6 +113,36 @@ export async function findWord(bookId, lookupKey) {
   return db.getFromIndex('words', 'by_book_key', [bookId ?? 0, lookupKey]);
 }
 
+// واژه برای کاربر یکتا در نظر گرفته می‌شود؛ کارت پیشرفته‌تر برگردانده می‌شود.
+// ایندکس by_key از قبل وجود دارد و جدول/ساختار موازی ایجاد نمی‌شود.
+export async function findWordForUser(lookupKey) {
+  const db = await getDB();
+  const tx = db.transaction(['words', 'reviews'], 'readwrite');
+  const words = tx.objectStore('words');
+  const matches = await words.index('by_key').getAll(lookupKey);
+  if (!matches.length) { await tx.done; return undefined; }
+  matches.sort((a, b) => (b.reps || 0) - (a.reps || 0)
+    || (b.lastReview || 0) - (a.lastReview || 0)
+    || (a.createdAt || 0) - (b.createdAt || 0));
+  const sourceContext = (word) => word.contexts?.length ? word.contexts : (word.bookId || word.sentence || word.cfi)
+    ? [{ bookId: word.bookId ?? 0, bookTitle: word.bookTitle || '', chapter: word.chapter || '', sentence: word.sentence || '', cfi: word.cfi || null }]
+    : [];
+  let primary = { ...matches[0], contexts: sourceContext(matches[0]) };
+  const reviews = tx.objectStore('reviews');
+  for (const duplicate of matches.slice(1)) {
+    primary = mergeWords(primary, { ...duplicate, contexts: sourceContext(duplicate) });
+    await words.put(primary);
+    await words.delete(duplicate.id);
+    let cursor = await reviews.index('by_word').openCursor(IDBKeyRange.only(duplicate.id));
+    while (cursor) {
+      await cursor.update({ ...cursor.value, wordId: matches[0].id });
+      cursor = await cursor.continue();
+    }
+  }
+  await tx.done;
+  return primary;
+}
+
 export async function wordsForBook(bookId) {
   const db = await getDB();
   return db.getAllFromIndex('words', 'by_book', bookId);
@@ -124,7 +157,11 @@ export async function addWord(word) {
   } catch (err) {
     if (err?.name === 'ConstraintError') {
       const existing = await findWord(record.bookId, record.lookupKey);
-      if (existing) return existing;
+      if (existing) {
+        const merged = mergeWords(existing, record);
+        await db.put('words', merged);
+        return merged;
+      }
     }
     throw err;
   }
@@ -166,28 +203,32 @@ export async function recordReview(word, reviewLog) {
 
 /**
  * وارد کردن دسته‌ای واژه‌ها در یک تراکنش (همه یا هیچ).
- * کارت تکراری (همان فایل دوباره وارد شده) رد می‌شود؛ کارت متفاوت با همان
- * کلید با کارت موجود ادغام می‌شود تا پیشرفت مرور از دست نرود.
+ * واژهٔ تکراری حتی اگر در کتاب دیگری باشد با کارت موجود ادغام می‌شود؛
+ * زمینه‌های کتابی تازه نگه داشته می‌شوند و پیشرفت مرور از دست نمی‌رود.
  */
 export async function importWords(records) {
   const db = await getDB();
   const tx = db.transaction('words', 'readwrite');
   const store = tx.objectStore('words');
-  const byKey = store.index('by_book_key');
+  const byBookKey = store.index('by_book_key');
+  const byKey = store.index('by_key');
   const result = { added: 0, merged: 0, skipped: 0 };
   try {
     for (const record of records) {
       const rec = { ...record, bookId: record.bookId ?? 0 };
       if (typeof rec.lookupKey !== 'string' || !rec.lookupKey) throw new Error('رکورد واژه نامعتبر است');
-      const existing = await byKey.get([rec.bookId, rec.lookupKey]);
+      const existing = await byBookKey.get([rec.bookId, rec.lookupKey])
+        || (await byKey.getAll(rec.lookupKey)).sort((a, b) => (b.reps || 0) - (a.reps || 0)
+          || (b.lastReview || 0) - (a.lastReview || 0))[0];
       if (!existing) {
         await store.add(rec);
         result.added++;
-      } else if (isSameCard(existing, rec)) {
-        result.skipped++;
       } else {
-        await store.put(mergeWords(existing, rec));
-        result.merged++;
+        const merged = mergeWords(existing, rec);
+        const sameCard = isSameCard(existing, rec)
+          && JSON.stringify(existing.contexts || []) === JSON.stringify(merged.contexts || []);
+        if (sameCard) result.skipped++;
+        else { await store.put(merged); result.merged++; }
       }
     }
   } catch (err) {
@@ -229,6 +270,8 @@ export const DEFAULT_SETTINGS = {
   tourDone: false,
   tourSawMeaning: false,
   lastBackupAt: null,
+  dailyReviewGoal: 0,
+  externalTranslationConsent: 'unset',
 };
 
 export async function loadSettings() {
@@ -246,6 +289,8 @@ export async function loadSettings() {
     tourDone: map.tourDone === 'true',
     tourSawMeaning: map.tourSawMeaning === 'true',
     lastBackupAt: map.lastBackupAt ? Number(map.lastBackupAt) : null,
+    dailyReviewGoal: Math.max(0, Math.min(100, Number(map.dailyReviewGoal ?? DEFAULT_SETTINGS.dailyReviewGoal) || 0)),
+    externalTranslationConsent: ['unset', 'yes', 'no'].includes(map.externalTranslationConsent) ? map.externalTranslationConsent : 'unset',
   };
 }
 

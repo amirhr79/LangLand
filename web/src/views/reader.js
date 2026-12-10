@@ -1,12 +1,12 @@
 import ePub, { EpubCFI } from 'epubjs';
-import { getBook, getBookFile, wordsForBook, addWord, findWord, deleteWord, updateBook } from '../lib/db.js';
+import { getBook, getBookFile, listWords, addWord, findWord, findWordForUser, deleteWord, updateWord, updateBook } from '../lib/db.js';
 import { store, updateSetting, navigate } from '../lib/store.js';
 import { dictionaryLookup } from '../lib/dictionary.js';
 import { translateText } from '../lib/translate.js';
 import { extractSentence, normalizeTerm, faDigits } from '../lib/text.js';
 import { speak } from '../lib/tts.js';
 import { icon } from '../components/icons.js';
-import { openSheet, toast, escapeHtml, confirmDialog, isDialogOpen, isEditableTarget } from '../components/ui.js';
+import { openSheet, openModal, toast, escapeHtml, confirmDialog, isDialogOpen, isEditableTarget } from '../components/ui.js';
 import { openWordDetail } from '../components/wordDetail.js';
 import { sensesHtml, entryHeadHtml, idiomDetailsHtml, bindSenseExpanders, meaningHtml } from '../components/senses.js';
 import { WORD_CLASS, unwrapWords, wrapRanges, logicalText, toTextBoundaries } from '../lib/wordWrap.js';
@@ -70,7 +70,8 @@ export async function renderReader(container, bookId) {
   const file = await getBookFile(bookId);
   if (!file?.epub) { toast('فایل کتاب یافت نشد', 'error'); navigate('#/library'); return; }
 
-  let words = await wordsForBook(bookId);
+  let words = (await listWords()).filter((word) => word.bookId === bookId
+    || (word.contexts || []).some((context) => context.bookId === bookId));
   let epub = null;
   let rendition = null;
   let saveTimer = null;
@@ -220,10 +221,22 @@ export async function renderReader(container, bookId) {
   // فقط واژه‌هایی که CFI آن‌ها مال همین فصل است. قبلاً CFI فصل‌های دیگر هم روی
   // سند جاری resolve می‌شد و ممکن بود متن بی‌ربطی رنگ شود.
   function sectionWords(contents) {
-    return words.filter((w) => {
-      if (!w.cfi) return false;
-      try { return new EpubCFI(w.cfi).spinePos === contents.sectionIndex; } catch { return false; }
-    });
+    const placements = [];
+    for (const word of words) {
+      const locations = [
+        ...(word.bookId === bookId && word.cfi ? [{ bookId, cfi: word.cfi }] : []),
+        ...(word.contexts || []).filter((context) => context.bookId === bookId && context.cfi),
+      ];
+      const seenCfis = new Set();
+      for (const location of locations) {
+        if (seenCfis.has(location.cfi)) continue;
+        seenCfis.add(location.cfi);
+        try {
+          if (new EpubCFI(location.cfi).spinePos === contents.sectionIndex) placements.push({ ...word, cfi: location.cfi });
+        } catch { /* legacy or stale CFI */ }
+      }
+    }
+    return placements;
   }
   function resolveWordRange(contents, w) {
     try {
@@ -343,8 +356,33 @@ export async function renderReader(container, bookId) {
   // ذخیرهٔ واژهٔ انتخاب‌شده با پیام کوتاه و امکان «برگرداندن».
   async function saveSelectionWord({ text, cfi, sentence }, meaningOverride) {
     const key = normalizeTerm(text);
-    const existing = await findWord(bookId, key);
-    if (existing) { toast('این واژه قبلاً ذخیره شده'); return existing; }
+    const localExisting = await findWord(bookId, key);
+    const existing = await findWordForUser(key) || localExisting;
+    if (existing) {
+      // کارت یکتا می‌ماند؛ زمینهٔ تازهٔ همین کتاب، در صورت وجود، جایگزین/تکمیل می‌شود.
+      const occurrence = { bookId, bookTitle: book.title, chapter: chapterLabel.textContent || '', sentence: sentence || '', cfi: cfi || null };
+      const contexts = [...(existing.contexts || []), occurrence]
+        .filter((item, index, all) => all.findIndex((other) => other.cfi === item.cfi && other.sentence === item.sentence && other.chapter === item.chapter) === index)
+        .slice(-20);
+      const refreshed = {
+        ...existing,
+        meaning: existing.meaning || meaningOverride || '',
+        sentence: existing.sentence || sentence || '',
+        chapter: existing.chapter || occurrence.chapter,
+        cfi: existing.cfi || cfi || null,
+        bookTitle: existing.bookTitle || book.title,
+        contexts,
+      };
+      await updateWord(refreshed);
+      words = words.some((w) => w.id === existing.id)
+        ? words.map((w) => w.id === existing.id ? refreshed : w)
+        : [...words, refreshed];
+      applyWordColors();
+      toast('این واژه از قبل ذخیره شده؛ کارت موجود به‌روز شد', 'info', {
+        actionLabel: 'نمایش کارت', onAction: () => openSavedWord(existing.id),
+      });
+      return refreshed;
+    }
     let meaning = meaningOverride;
     if (meaning == null) {
       const lookup = await dictionaryLookup(text);
@@ -352,7 +390,9 @@ export async function renderReader(container, bookId) {
     }
     const now = Date.now();
     const word = await addWord({
-      bookId, term: text, lookupKey: key, meaning, sentence, bookTitle: book.title, cfi,
+      bookId, term: text, lookupKey: key, meaning, sentence, bookTitle: book.title,
+      chapter: chapterLabel.textContent || '', cfi,
+      contexts: [{ bookId, bookTitle: book.title, chapter: chapterLabel.textContent || '', sentence: sentence || '', cfi: cfi || null }],
       createdAt: now, state: 0, step: 0, stability: null, difficulty: null,
       due: now, lastReview: null, reps: 0, lapses: 0, elapsedDays: 0, scheduledDays: 0,
     });
@@ -388,22 +428,32 @@ export async function renderReader(container, bookId) {
 
     dictionaryLookup(text).then(async (lookup) => {
       const key = normalizeTerm(text);
-      const existing = await findWord(bookId, key);
+      const localExisting = await findWord(bookId, key);
+      const existing = await findWordForUser(key) || localExisting;
       const meaning = lookup.entries.map((e) => e.meaning).filter(Boolean).join('، ');
+      const contextAlreadySaved = existing && ((existing.bookId === bookId && existing.sentence === sentence)
+        || (existing.contexts || []).some((context) => context.bookId === bookId && context.sentence === sentence));
       const entriesHtml = lookup.entries.map((e) => `<div class="dict-entry">${entryHeadHtml(e)}${sensesHtml(e.senses)}${idiomDetailsHtml(e)}</div>`).join('');
       body.innerHTML = `
+        <div class="dict-sheet-term" dir="ltr">${escapeHtml(text)}</div>
         ${lookup.entries.length ? entriesHtml : `<div class="notice notice-warn">${icon('info', 18)}<span>معنی پیدا نشد.</span></div>`}
         ${lookup.notFound.length ? `<div class="chips not-found">${lookup.notFound.map((w) => `<span class="chip chip-muted" dir="ltr">${escapeHtml(w)}</span>`).join('')}</div>` : ''}
         ${sentence ? `<blockquote class="sentence" dir="ltr">${escapeHtml(sentence)}</blockquote>` : ''}
+        ${existing?.chapter ? `<p class="muted small">${escapeHtml(existing.chapter)}</p>` : ''}
         <div class="btn-row dict-sheet-actions">
-          <button class="icon-btn" id="sheet-speak" aria-label="تلفظ">${icon('volume', 20)}</button>
+          <button class="icon-btn" id="sheet-speak" aria-label="تلفظ ${escapeHtml(text)}">${icon('volume', 20)}</button>
           ${existing
-            ? `<button class="btn btn-danger" id="sheet-remove">${icon('trash', 18)} حذف از لایتنر</button>`
-            : `<button class="btn btn-primary" id="sheet-save" ${lookup.entries.length ? '' : 'disabled'}>${icon('plus', 18)} افزودن به لایتنر</button>`}
+            ? `<span class="saved-state" role="status">✓ ذخیره‌شده</span><button class="btn btn-primary" id="sheet-open-card">${icon('cards', 18)} نمایش کارت</button>${sentence && !contextAlreadySaved ? `<button class="btn btn-ghost" id="sheet-add-context">ثبت جملهٔ این کتاب در کارت</button>` : ''}`
+            : `<button class="btn btn-primary" id="sheet-save">${icon('plus', 18)} افزودن به لایتنر</button>`}
         </div>`;
       bindSenseExpanders(body);
       body.querySelector('#sheet-speak').addEventListener('click', () => { if (!speak(text)) toast('تلفظ در دسترس نیست', 'error'); });
       body.querySelector('#sheet-save')?.addEventListener('click', async () => {
+        await saveSelectionWord({ text, cfi, sentence }, meaning);
+        sheet.close();
+      });
+      body.querySelector('#sheet-open-card')?.addEventListener('click', () => openSavedWord(existing.id));
+      body.querySelector('#sheet-add-context')?.addEventListener('click', async () => {
         await saveSelectionWord({ text, cfi, sentence }, meaning);
         sheet.close();
       });
@@ -436,6 +486,30 @@ export async function renderReader(container, bookId) {
     top = Math.max(margin, Math.min(top, window.innerHeight - h - margin));
     el.style.left = `${left}px`;
     el.style.top = `${top}px`;
+  }
+
+  async function confirmTranslationConsent() {
+    const current = store.settings.externalTranslationConsent;
+    if (current === 'yes') return true;
+    if (current === 'no') return false;
+    return new Promise((resolve) => {
+      let allowed = false;
+      openModal({
+        title: 'اجازهٔ ترجمهٔ آنلاین',
+        body: `<div class="translation-consent"><p>برای ترجمهٔ این انتخاب، متن انگلیسیِ انتخاب‌شده (فقط همین عبارت/جمله، نه کل کتاب) ممکن است به <b>Google Translate</b> و در صورت خطا به <b>MyMemory</b> فرستاده شود. ابتدا مدل زبانی محلی مرورگر امتحان می‌شود و متن آن از دستگاه خارج نمی‌شود.</p><p class="muted small">با ردکردن، دیکشنری آفلاین و ذخیره/مرور واژه همچنان کار می‌کنند. این انتخاب را بعداً از تنظیمات تغییر می‌دهید.</p></div>`,
+        actions: [
+          { label: 'فقط قابلیت‌های محلی', variant: 'btn-ghost', onClick: async (close) => { await updateSetting('externalTranslationConsent', 'no'); allowed = false; close(); } },
+          { label: 'اجازه می‌دهم', variant: 'btn-primary', onClick: async (close) => { await updateSetting('externalTranslationConsent', 'yes'); allowed = true; close(); } },
+        ],
+        onClose: () => resolve(allowed),
+      });
+    });
+  }
+
+  function providerLabel(provider) {
+    if (provider === 'prompt-api') return 'ترجمه با مدل محلی مرورگر انجام شد؛ متنی از دستگاه خارج نشد.';
+    if (provider === 'mymemory') return 'ترجمهٔ آنلاین: MyMemory (متن انتخاب‌شده ارسال شد).';
+    return 'ترجمهٔ آنلاین: Google Translate (متن انتخاب‌شده ارسال شد).';
   }
 
   function openTranslatePopup(sel) {
@@ -473,11 +547,13 @@ export async function renderReader(container, bookId) {
         const idiomFa = (e) => (e.senses?.[0]?.tr || []).filter(Boolean).join('، ');
         const idioms = (lookup.entries || []).filter((e) => e.kind === 'idiom' && idiomFa(e)).slice(0, 3);
         const hints = idioms.map((e) => ({ term: e.display || e.term, fa: idiomFa(e) }));
-        const { text: fa } = await translateText(text, { hints });
+        const allowExternal = await confirmTranslationConsent();
+        const { text: fa, provider } = await translateText(text, { hints, allowExternal });
         if (!el.isConnected) return;
         result.innerHTML = `
           ${idioms.length ? `<div class="tr-idioms">${idioms.map((e) => `<span class="tr-idiom-chip"><b dir="ltr">${escapeHtml(e.display || e.term)}</b> یعنی «${escapeHtml(idiomFa(e))}»</span>`).join('')}</div>` : ''}
           <p class="tr-fa" id="tr-fa">${escapeHtml(fa)}</p>
+          <p class="tr-provider muted small">${escapeHtml(providerLabel(provider))}</p>
           <div class="tr-actions">
             <button class="icon-btn" id="tr-speak-en" aria-label="تلفظ متن انگلیسی" title="تلفظ متن انگلیسی">${icon('volume', 20)}</button>
             <button class="icon-btn" id="tr-speak-fa" aria-label="تلفظ ترجمه" title="تلفظ ترجمه">${icon('volume', 20)}</button>
@@ -498,8 +574,14 @@ export async function renderReader(container, bookId) {
         });
       }).catch(() => {
         if (!el.isConnected) return;
+        const consent = store.settings.externalTranslationConsent;
+        const message = consent !== 'yes'
+          ? 'ترجمهٔ محلیِ آماده‌ای پیدا نشد. چون اجازهٔ ارسال آنلاین نداده‌اید، متنی ارسال نشد؛ دیکشنری آفلاین همچنان در دسترس است.'
+          : (navigator.onLine === false
+            ? 'اتصال اینترنت در دسترس نیست؛ هیچ سرویس آنلاین پاسخ نداده است.'
+            : 'ترجمه انجام نشد؛ ممکن است سرویس ترجمه موقتاً پاسخ‌گو نباشد. علت دقیق از مرورگر قابل تشخیص نیست.');
         result.innerHTML = `
-          <div class="notice notice-warn">${icon('info', 18)}<span>ترجمه در دسترس نیست؛ اتصال اینترنت را بررسی کنید.</span></div>
+          <div class="notice notice-warn">${icon('info', 18)}<span>${escapeHtml(message)}</span></div>
           <div class="tr-actions"><button class="btn btn-primary" id="tr-retry">${icon('refresh', 18)} تلاش دوباره</button></div>`;
         result.querySelector('#tr-retry').addEventListener('click', run);
         positionPopup(el, rect);
@@ -509,7 +591,7 @@ export async function renderReader(container, bookId) {
   }
 
   async function openSavedWord(wordId) {
-    const word = words.find((w) => w.id === wordId);
+    const word = words.find((w) => w.id === wordId) || await getWord(wordId);
     if (!word) return;
     hideToolbar();
     activeSheet?.close();
@@ -528,7 +610,7 @@ export async function renderReader(container, bookId) {
     body.querySelector('#saved-speak').addEventListener('click', () => speak(word.term));
     body.querySelector('#saved-edit').addEventListener('click', () => {
       sheet.close();
-      openWordDetail(word.id, { onChange: async () => { words = await wordsForBook(bookId); applyWordColors(); } });
+      openWordDetail(word.id, { onChange: async () => { words = (await listWords()).filter((item) => item.bookId === bookId || (item.contexts || []).some((context) => context.bookId === bookId)); applyWordColors(); } });
     });
     body.querySelector('#saved-delete').addEventListener('click', async () => {
       const ok = await confirmDialog(`واژهٔ «${word.term}» حذف شود؟`, { danger: true });
@@ -702,12 +784,28 @@ export async function renderReader(container, bookId) {
     }
   });
 
+  function sentenceForRange(range, selectedText, contents) {
+    try {
+      const node = range?.startContainer;
+      const element = node?.nodeType === 1 ? node : node?.parentElement;
+      const block = element?.closest?.('p, li, blockquote, dd, dt, h1, h2, h3, h4, h5, h6');
+      const localText = block?.innerText || block?.textContent;
+      if (localText?.trim()) return extractSentence(localText, selectedText);
+    } catch { /* a detached range falls back to visible section text */ }
+    return extractSentence(pageTextOf(contents), selectedText);
+  }
+
+  function sentenceAtHit(contents, hit) {
+    try { return sentenceForRange(contents.range(hit.cfi), hit.text, contents); }
+    catch { return extractSentence(pageTextOf(contents), hit.text); }
+  }
+
   // گشودن معنی یک واژهٔ یافته‌شده (مشترک بین لمسِ متن و لمسِ لبه)
   function openMeaning(hit, contents) {
     const key = normalizeTerm(hit.text);
     const saved = words.find((w) => w.lookupKey === key);
     if (saved) { openSavedWord(saved.id); return; }
-    const sentence = extractSentence(pageTextOf(contents), hit.text);
+    const sentence = sentenceAtHit(contents, hit);
     hint.classList.add('hide');
     openSelectionSheet({ text: hit.text, cfi: hit.cfi, sentence });
   }
@@ -750,8 +848,8 @@ export async function renderReader(container, bookId) {
       const selection = contents?.window?.getSelection?.();
       const text = selection?.toString().trim();
       if (!text) { hideToolbar(); return; }
-      const sentence = extractSentence(pageTextOf(contents), text);
       const range = selection.rangeCount ? selection.getRangeAt(0) : null;
+      const sentence = range ? sentenceForRange(range, text, contents) : extractSentence(pageTextOf(contents), text);
       const cfi = range ? (canonicalCfi(contents, range) || cfiRange) : cfiRange;
       const rect = selectionViewportRect(contents, range || cfiRange);
       pendingSelection = { text, cfi, sentence, rect };

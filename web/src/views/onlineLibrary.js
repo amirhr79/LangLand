@@ -1,4 +1,5 @@
-import { listBooks } from '../lib/db.js';
+import { listBooks, getBookFile } from '../lib/db.js';
+import { estimateAndStoreDifficulty } from '../lib/epubDifficulty.js';
 import { navigate } from '../lib/store.js';
 import { icon } from '../components/icons.js';
 import { emptyState, escapeHtml, toast } from '../components/ui.js';
@@ -166,10 +167,12 @@ export function renderOnlineLibrary(container) {
     downloadButton.textContent = 'در حال دریافت…';
     try {
       const localId = await downloadCatalogEpub(catalogUrl, book, catalog, { signal: controller.signal });
+      const localFile = await getBookFile(localId);
+      if (localFile?.epub) estimateAndStoreDifficulty(localId, localFile.epub).catch(() => {});
       if (disposed) return;
       localBooks = await listBooks();
       renderCards();
-      toast('کتاب به کتابخانهٔ این دستگاه اضافه شد.');
+      toast('کتاب به کتابخانهٔ این دستگاه اضافه شد؛ تخمین محدود در پس‌زمینه انجام می‌شود.');
       grid.querySelector(`[data-open-book="${localId}"]`)?.focus();
     } catch (err) {
       if (!disposed && err?.name !== 'AbortError') toast(err.message || 'دریافت کتاب ناموفق بود.', 'error');

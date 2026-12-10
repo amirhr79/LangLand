@@ -195,17 +195,25 @@ try {
     Object.defineProperty(globalThis, 'LanguageModel', { value: undefined, configurable: true });
   });
   let trMode = 'fail';
-  await page.route('**/translate_a/single**', (route) => route.fulfill({
+  let externalTranslationCalls = 0;
+  let externalMyMemoryCalls = 0;
+  await page.route('**/translate_a/single**', (route) => {
+    externalTranslationCalls++;
+    return route.fulfill({
     status: trMode === 'ok' ? 200 : 500,
     contentType: 'application/json',
     headers: { 'access-control-allow-origin': '*' },
     body: trMode === 'ok'
       ? JSON.stringify({ sentences: [{ trans: 'ترجمهٔ طبیعی و یک‌تکهٔ همین بخش است.' }], src: 'en' })
       : '{"error":true}',
-  }));
-  await page.route('**/api.mymemory.translated.net/**', (route) => route.fulfill({
+    });
+  });
+  await page.route('**/api.mymemory.translated.net/**', (route) => {
+    externalMyMemoryCalls++;
+    return route.fulfill({
     status: 500, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":true}',
-  }));
+    });
+  });
   const selectPhrase = async () => {
     for (const frame of page.frames().filter((f) => f !== page.mainFrame())) {
       try {
@@ -246,6 +254,11 @@ try {
   check('selecting a phrase shows the floating toolbar', !!phraseRect);
   if (phraseRect) {
     await page.click('#sel-translate');
+    await page.waitForSelector('.modal-overlay', { timeout: 15000 }).catch(() => {});
+    const consentText = await page.locator('.modal-body').textContent().catch(() => '');
+    check('first translation asks informed consent naming services and selected-only data', consentText.includes('Google Translate') && consentText.includes('فقط همین عبارت/جمله'));
+    check('no external request occurs before consent', externalTranslationCalls === 0 && externalMyMemoryCalls === 0);
+    await page.getByRole('button', { name: 'اجازه می‌دهم' }).click();
     await page.waitForSelector('#tr-retry', { timeout: 15000 }).catch(() => {});
     check('translation failure shows a clear retry action', await page.locator('#tr-retry').count() === 1);
     trMode = 'ok';
@@ -366,7 +379,8 @@ try {
   await page.screenshot({ path: `${OUT}05-leitner.png` });
   await page.click('#start-review');
   await page.waitForSelector('.flashcard', { timeout: 15000 });
-  check('flashcard shows word with its sentence before revealing meaning', await page.locator('.flashcard-front .fc-context .fc-sentence').count() > 0);
+  const promptSentence = (await page.locator('.flashcard-front .fc-context .fc-sentence').textContent().catch(() => '')) || '';
+  check('flashcard presents source sentence as a recall cloze before reveal', promptSentence.includes('_____'));
   await page.click('#flashcard');
   await page.waitForSelector('.rating-row', { timeout: 10000 });
   check('flashcard reveal + FSRS rating buttons', await page.locator('.rating-btn').count() === 4);
@@ -382,6 +396,10 @@ try {
   check('settings show last-backup status before any export', (await page.locator('#backup-status').textContent()).includes('هنوز پشتیبانی'));
   check('install card keeps data-on-device note and Chrome install guide', await page.locator('.local-note').count() > 0 && (await page.locator('.install-guide').textContent()).includes('Chrome'));
   check('backup import promises a change summary before applying', (await page.locator('.settings-page').textContent()).includes('خلاصهٔ تغییرات'));
+  check('settings explain optional online translation and consent', (await page.locator('.settings-page').textContent()).includes('Google Translate') && await page.locator('#set-translation-consent').count() === 1);
+  await page.selectOption('#set-daily-goal', '5');
+  await gotoHash('#/library', '.daily-goal');
+  check('daily goal reflects real review count', (await page.locator('.daily-goal').textContent()).includes('از ۵ کارت'));
 
   // offline reload via service worker
   await context.setOffline(true);

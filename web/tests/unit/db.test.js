@@ -1,9 +1,18 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { clearDB, wordRecord, reviewedRecord } from './helpers-db.js';
-import { getDB, addBook, addWord, deleteBook, listWords, addReview, recordReview, importWords } from '../../src/lib/db.js';
+import { getDB, addBook, addWord, deleteBook, listWords, addReview, recordReview, importWords, findWordForUser } from '../../src/lib/db.js';
 
 beforeEach(clearDB);
+
+test('database schema keeps existing stores and indexes reviews by timestamp', async () => {
+  const db = await getDB();
+  assert.ok(db.objectStoreNames.contains('books'));
+  assert.ok(db.objectStoreNames.contains('words'));
+  const tx = db.transaction('reviews');
+  assert.ok(tx.store.indexNames.contains('by_reviewed_at'));
+  await tx.done;
+});
 
 async function newBook(title) {
   const res = await addBook({ title, author: '', addedAt: Date.now() }, new Blob(['x']));
@@ -61,6 +70,32 @@ test('recordReview saves card and review log together', async () => {
   const db = await getDB();
   assert.equal((await db.get('words', w.id)).reps, 1);
   assert.equal((await db.getAll('reviews')).length, 1);
+});
+
+test('findWordForUser consolidates legacy cross-book duplicates and moves review history', async () => {
+  const a = await addWord(wordRecord({ bookId: 4, contexts: [{ bookId: 4, sentence: 'First source.', cfi: 'cfi-a' }] }));
+  const b = await addWord(wordRecord({ bookId: 5, reps: 4, lastReview: 20, contexts: [{ bookId: 5, sentence: 'Second source.', cfi: 'cfi-b' }] }));
+  await addReview({ wordId: a.id, rating: 2, reviewedAt: 10, state: 2, due: 11 });
+  await addReview({ wordId: b.id, rating: 3, reviewedAt: 20, state: 2, due: 30 });
+  const primary = await findWordForUser('run');
+  assert.equal(primary.id, b.id);
+  assert.equal((await listWords()).length, 1);
+  assert.equal(primary.contexts.length, 2);
+  const logs = await (await getDB()).getAll('reviews');
+  assert.equal(logs.length, 2);
+  assert.ok(logs.every((log) => log.wordId === primary.id));
+});
+
+test('importWords merges the same user word across books and keeps fresh contexts', async () => {
+  const result = await importWords([
+    wordRecord({ bookId: 1, contexts: [{ bookId: 1, bookTitle: 'A', sentence: 'A useful sentence.', cfi: 'cfi-a' }] }),
+    wordRecord({ bookId: 2, contexts: [{ bookId: 2, bookTitle: 'B', sentence: 'A different real sentence.', cfi: 'cfi-b' }] }),
+  ]);
+  assert.equal(result.added, 1);
+  assert.equal(result.merged, 1);
+  const words = await listWords();
+  assert.equal(words.length, 1);
+  assert.equal(words[0].contexts.length, 2);
 });
 
 test('importWords is all-or-nothing', async () => {

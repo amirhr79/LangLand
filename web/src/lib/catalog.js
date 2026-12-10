@@ -326,6 +326,8 @@ export async function downloadCatalogEpub(catalogUrl, book, catalog, { signal } 
     lastCfi: '',
     progress: 0,
     locations: '',
+    difficultyStatus: 'pending',
+    difficultyEstimate: null,
     onlineSource: {
       catalogId: catalog.catalogId,
       bookId: manifest.id,

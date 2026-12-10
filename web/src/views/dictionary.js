@@ -1,5 +1,5 @@
 import { dictionaryLookup } from '../lib/dictionary.js';
-import { addWord, findWord, deleteWord } from '../lib/db.js';
+import { addWord, findWordForUser, deleteWord } from '../lib/db.js';
 import { store } from '../lib/store.js';
 import { speak } from '../lib/tts.js';
 import { icon } from '../components/icons.js';
@@ -65,7 +65,7 @@ export async function renderDictionary(container) {
       const term = btn.dataset.add;
       const entry = lookup.entries.find((e) => e.term === term);
       const key = normalizeTerm(term);
-      const existing = await findWord(0, key);
+      const existing = await findWordForUser(key);
       if (existing) { toast('این واژه قبلاً ذخیره شده'); return; }
       const now = Date.now();
       await addWord({
