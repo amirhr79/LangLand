@@ -2,7 +2,7 @@ import { store, updateSetting, navigate } from '../lib/store.js';
 import { exportBackup, importBackup, downloadJson, previewImportData } from '../lib/backup.js';
 import { listWords, listBooks, loadSettings } from '../lib/db.js';
 import { ttsAvailable } from '../lib/tts.js';
-import { CEFR_LEVELS } from '../lib/epubDifficulty.js';
+import { CEFR_LEVELS, cefrUserLabel } from '../lib/epubDifficulty.js';
 import { faDigits, formatInterval } from '../lib/text.js';
 import { icon } from '../components/icons.js';
 import { toast, openModal, escapeHtml } from '../components/ui.js';
@@ -26,7 +26,7 @@ function confirmImport(summary) {
       </ul>
       <p class="muted small">${faDigits(summary.withMeaning)} واژه با معنی · ${faDigits(summary.withSentence)} واژه با جملهٔ زمینه · ${faDigits(summary.withBook)} واژه از کتاب</p>
       ${summary.dailyReviewGoal != null ? `<p class="muted small">هدف مرور روزانهٔ فایل: ${summary.dailyReviewGoal ? faDigits(summary.dailyReviewGoal) + ' کارت' : 'خاموش'} (رضایت ترجمه به این دستگاه منتقل نمی‌شود).</p>` : ''}
-      ${summary.targetCefrLevel != null ? `<p class="muted small">سطح انتخابی برای مقایسه: ${summary.targetCefrLevel === 'unset' ? 'بدون مقایسه' : summary.targetCefrLevel}</p>` : ''}
+      ${summary.targetCefrLevel != null ? `<p class="muted small">سطح انتخابی برای مقایسه: ${summary.targetCefrLevel === 'unset' ? 'بدون مقایسه' : `${cefrUserLabel(summary.targetCefrLevel)} (${summary.targetCefrLevel})`}</p>` : ''}
       ${summary.bookLevelPreferenceCount ? `<p class="muted small">تنظیم دستی/پنهان‌سازی سطح برای ${faDigits(summary.bookLevelPreferenceCount)} کتاب در پشتیبان ثبت شده است؛ برای EPUBهای موجود با شناسهٔ فایل/عنوان منطبق اعمال می‌شود.</p>` : ''}
       ${summary.sampleTerms.length ? `<p class="muted small">نمونهٔ واژه‌ها: <b dir="ltr">${summary.sampleTerms.map(escapeHtml).join('، ')}</b></p>` : ''}
       <p class="muted small">هیچ داده‌ای حذف نمی‌شود؛ فقط موارد جدید افزوده می‌شوند.</p>`;
@@ -79,7 +79,7 @@ export async function renderSettings(container) {
         <label>سطحی که خودتان برای انگلیسی انتخاب می‌کنید
           <select id="set-target-cefr">
             <option value="unset" ${s.targetCefrLevel === 'unset' ? 'selected' : ''}>مقایسه نکن</option>
-            ${CEFR_LEVELS.map((level) => `<option value="${level.code}" ${s.targetCefrLevel === level.code ? 'selected' : ''}>${level.code} — ${escapeHtml(level.title)}</option>`).join('')}
+            ${CEFR_LEVELS.map((level) => `<option value="${level.code}" ${s.targetCefrLevel === level.code ? 'selected' : ''}>${level.code} — ${escapeHtml(level.userLabel)}</option>`).join('')}
           </select>
         </label>
         <p class="muted small">این سطح فقط برای پیام راهنمای مقایسه با برآورد کتاب است؛ آزمون تعیین سطح نیست و دسترسی یا شروع مطالعه را محدود نمی‌کند. سطح کتاب نیز تخمینی از متن است، نه سطح رسمی ناشر.</p>

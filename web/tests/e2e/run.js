@@ -400,7 +400,9 @@ try {
   check('library card uses a real keyboard-operable title button without nested button role', cardSemantics);
   const automaticBadge = firstBookCard.locator('.difficulty-estimate');
   await automaticBadge.waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
-  check('automatic book badge explicitly identifies the CEFR level as an estimate', (await automaticBadge.textContent().catch(() => '')).startsWith('تخمین '));
+  const automaticBadgeText = await automaticBadge.textContent().catch(() => '');
+  check('automatic book badge explicitly identifies a friendly estimate without raw CEFR codes', automaticBadgeText.startsWith('تخمین ')
+    && !/\b(?:A1|A2|B1|B2|C1|C2)\b/.test(automaticBadgeText));
   const titleButton = firstBookCard.locator('[data-open-reader]');
   await titleButton.focus();
   await page.keyboard.press('Tab');
@@ -416,12 +418,13 @@ try {
   await gotoHash('#/library', '.book-card');
   firstBookCard = page.locator(`.book-card[data-id="${firstBookId}"]`);
   await firstBookCard.locator('[data-level-settings]').click();
+  check('manual book-level options pair CEFR codes with friendly labels', (await page.locator('#book-cefr-manual option[value="A2"]').textContent()) === 'A2 — ساده');
   await page.selectOption('#book-cefr-choice', 'manual');
   await page.selectOption('#book-cefr-manual', 'A2');
   await page.getByRole('button', { name: 'ذخیره', exact: true }).click();
   check('manual CEFR reading label can be saved per book', (await firstBookCard.locator('.difficulty-manual').textContent()).includes('A2'));
   await firstBookCard.locator('.difficulty-manual').click();
-  check('CEFR detail panel separates sample adequacy from official CEFR accuracy', await page.locator('.modal').textContent().then((text) => text.includes('سطح پیشنهادی برای خواندن') && text.includes('نه سطح رسمی ناشر') && text.includes('کفایت نمونه برای این تخمین') && text.includes('نه دقت علمیِ برچسب CEFR')));
+  check('CEFR details show friendly labels with CEFR codes and explain the mapping', await page.locator('.modal').textContent().then((text) => text.includes('سطح پیشنهادی برای خواندن') && text.includes('نه سطح رسمی ناشر') && text.includes('کفایت نمونه برای این تخمین') && text.includes('نه دقت علمیِ برچسب CEFR') && text.includes('خیلی ساده=A1') && text.includes('ساده=A2') && /[A-C][12] — (?:خیلی ساده|ساده|متوسط|نسبتاً سخت|سخت|خیلی سخت):/.test(text)));
   await page.getByRole('button', { name: 'تغییر نمایش یا سطح شخصی' }).click();
   await page.selectOption('#book-cefr-choice', 'hidden');
   await page.getByRole('button', { name: 'ذخیره', exact: true }).click();
@@ -438,6 +441,7 @@ try {
   await gotoHash('#/settings', '.settings-page');
   check('settings show last-backup status before any export', (await page.locator('#backup-status').textContent()).includes('هنوز پشتیبانی'));
   check('reader CEFR comparison preference is available and non-blocking', await page.locator('#set-target-cefr').count() === 1 && (await page.locator('.settings-page').textContent()).includes('دسترسی یا شروع مطالعه را محدود نمی‌کند'));
+  check('settings comparison levels pair CEFR codes with friendly labels', (await page.locator('#set-target-cefr option[value="B1"]').textContent()) === 'B1 — متوسط');
   await page.selectOption('#set-target-cefr', 'B1');
   check('reader CEFR preference can be selected', await page.locator('#set-target-cefr').inputValue() === 'B1');
   check('install card keeps data-on-device note and Chrome install guide', await page.locator('.local-note').count() > 0 && (await page.locator('.install-guide').textContent()).includes('Chrome'));

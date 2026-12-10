@@ -18,13 +18,24 @@ const MIN_SAMPLE_TOKENS = 500;
 const MIN_SAMPLE_SENTENCES = 15;
 
 export const CEFR_LEVELS = [
-  { code: 'A1', title: 'مقدماتی', description: 'جمله‌ها و واژه‌های بسیار ساده و روزمره' },
-  { code: 'A2', title: 'پایه', description: 'متن‌های کوتاه دربارهٔ موضوع‌های آشنا و جمله‌های نسبتاً ساده' },
-  { code: 'B1', title: 'متوسط', description: 'متن پیوسته دربارهٔ موضوع‌های آشنا، با واژگان و ساختار متنوع‌تر' },
-  { code: 'B2', title: 'متوسط رو به بالا', description: 'متن پیچیده‌تر، واژگان گسترده‌تر و جمله‌های دشوارتر' },
-  { code: 'C1', title: 'پیشرفته', description: 'متن بلند و پیچیده، زبان ادبی یا انتزاعی و گاهی معنای ضمنی' },
-  { code: 'C2', title: 'تسلط بسیار بالا', description: 'متن بسیار ظریف، فشرده یا سبک‌مند که درک لحن و تفاوت‌های معنایی آن دشوار است' },
+  { code: 'A1', title: 'مقدماتی', userLabel: 'خیلی ساده', description: 'جمله‌ها و واژه‌های بسیار ساده و روزمره' },
+  { code: 'A2', title: 'پایه', userLabel: 'ساده', description: 'متن‌های کوتاه دربارهٔ موضوع‌های آشنا و جمله‌های نسبتاً ساده' },
+  { code: 'B1', title: 'متوسط', userLabel: 'متوسط', description: 'متن پیوسته دربارهٔ موضوع‌های آشنا، با واژگان و ساختار متنوع‌تر' },
+  { code: 'B2', title: 'متوسط رو به بالا', userLabel: 'نسبتاً سخت', description: 'متن پیچیده‌تر، واژگان گسترده‌تر و جمله‌های دشوارتر' },
+  { code: 'C1', title: 'پیشرفته', userLabel: 'سخت', description: 'متن بلند و پیچیده، زبان ادبی یا انتزاعی و گاهی معنای ضمنی' },
+  { code: 'C2', title: 'تسلط بسیار بالا', userLabel: 'خیلی سخت', description: 'متن بسیار ظریف، فشرده یا سبک‌مند که درک لحن و تفاوت‌های معنایی آن دشوار است' },
 ];
+
+export function cefrUserLabel(code) {
+  return CEFR_LEVELS.find((level) => level.code === code)?.userLabel || code;
+}
+
+export function cefrFriendlyLabel(recommendation) {
+  if (!recommendation?.startLevel) return '';
+  const start = cefrUserLabel(recommendation.startLevel);
+  const end = cefrUserLabel(recommendation.endLevel);
+  return start === end ? start : `${start} تا ${end}`;
+}
 
 const WORDS = /[a-z]+(?:['’-][a-z]+)?/g;
 const CLAUSE_MARKERS = /\b(?:although|because|while|whereas|unless|if|when|which|who|whom|whose|that|since|despite|however|therefore|moreover|nevertheless|whenever|wherever)\b/i;
@@ -78,16 +89,40 @@ function bucket(value, cutoffs) {
   return score;
 }
 
-function sectionMetrics(section, knownWords, idiomSentenceCount = 0, idiomSentenceSampleCount = 0, analyzedWords = null) {
+function sectionMetrics(section, knownWords, idiomSentenceCount = 0, idiomSentenceSampleCount = 0, analyzedWordLayers = null) {
   const terms = tokensOf(section.text);
   const sentences = sentenceList(section.text);
   const sentenceLengths = sentences.map((sentence) => tokensOf(sentence).length);
   const termCounts = new Map();
   for (const term of terms) termCounts.set(term, (termCounts.get(term) || 0) + 1);
-  const assessedTerms = analyzedWords ? [...termCounts].filter(([term]) => analyzedWords.has(term)) : [...termCounts];
-  const assessedTokens = assessedTerms.reduce((sum, [, count]) => sum + count, 0);
-  const knownTokens = assessedTerms.reduce((sum, [term, count]) => sum + (knownWords.has(term) ? count : 0), 0);
-  const unfamiliarShare = assessedTokens ? 1 - knownTokens / assessedTokens : 0;
+  const layers = analyzedWordLayers || [{
+    words: new Set(termCounts.keys()),
+    sampledWords: new Set(termCounts.keys()),
+  }];
+  let weightedUnfamiliarity = 0;
+  let weightedTokenMass = 0;
+  let assessedTokens = 0;
+  let knownTokens = 0;
+  for (const layer of layers) {
+    let layerTokenMass = 0;
+    let sampledTokenMass = 0;
+    let sampledKnownTokens = 0;
+    for (const [term, count] of termCounts) {
+      if (layer.words.has(term)) layerTokenMass += count;
+      if (layer.sampledWords.has(term)) {
+        sampledTokenMass += count;
+        if (knownWords.has(term)) sampledKnownTokens += count;
+      }
+    }
+    if (!sampledTokenMass) continue;
+    const unfamiliarShareLayer = 1 - sampledKnownTokens / sampledTokenMass;
+    weightedUnfamiliarity += unfamiliarShareLayer * layerTokenMass;
+    weightedTokenMass += layerTokenMass;
+    assessedTokens += sampledTokenMass;
+    knownTokens += sampledKnownTokens;
+  }
+  const unfamiliarShare = weightedTokenMass ? weightedUnfamiliarity / weightedTokenMass : 0;
+  const dictionaryCoverage = assessedTokens ? knownTokens / assessedTokens : null;
   const averageSentenceWords = mean(sentenceLengths);
   const longSentenceShare = sentences.length
     ? sentenceLengths.filter((length) => length >= 25).length / sentences.length : 0;
@@ -105,6 +140,9 @@ function sectionMetrics(section, knownWords, idiomSentenceCount = 0, idiomSenten
     tokenCount: terms.length,
     sentenceCount: sentences.length,
     unfamiliarShare,
+    dictionaryCoverage,
+    assessedTokens,
+    knownTokens,
     averageSentenceWords,
     longSentenceShare,
     complexSentenceShare,
@@ -117,7 +155,7 @@ function recommendationForScore(score, confidence) {
   const rounded = clamp(Math.round(score), 0, CEFR_LEVELS.length - 1);
   if (confidence === 'high' && Math.abs(score - rounded) <= 0.30) {
     const level = CEFR_LEVELS[rounded];
-    return { kind: 'around', startLevel: level.code, endLevel: level.code, label: `حدود ${level.code}`, badgeLabel: `تخمین ${level.code}` };
+    return { kind: 'around', startLevel: level.code, endLevel: level.code, label: `حدود ${level.code}`, badgeLabel: `تخمین ${level.userLabel}` };
   }
   let lower = clamp(Math.floor(score), 0, CEFR_LEVELS.length - 1);
   let upper = clamp(Math.ceil(score), 0, CEFR_LEVELS.length - 1);
@@ -132,7 +170,7 @@ function recommendationForScore(score, confidence) {
     startLevel: CEFR_LEVELS[lower].code,
     endLevel: CEFR_LEVELS[upper].code,
     label: `بین ${CEFR_LEVELS[lower].code} و ${CEFR_LEVELS[upper].code}`,
-    badgeLabel: `تخمین ${CEFR_LEVELS[lower].code}–${CEFR_LEVELS[upper].code}`,
+    badgeLabel: `تخمین ${CEFR_LEVELS[lower].userLabel} تا ${CEFR_LEVELS[upper].userLabel}`,
   };
 }
 
@@ -149,7 +187,7 @@ function confidenceForSample(sectionMetricsList, totalTokens, analyzedShare) {
 }
 
 /** Pure analysis layer, separately testable from EPUB parsing and browser dictionary APIs. */
-export function summarizeCefrSample({ sections, knownWords = new Set(), analyzedWords = null, idiomHitsBySection = new Map(), totalSpineSections = 0, poetryMarkup = false, analyzedTokenShare = 1, analyzedUniqueWords = 0 }) {
+export function summarizeCefrSample({ sections, knownWords = new Set(), analyzedWordLayers = null, idiomHitsBySection = new Map(), totalSpineSections = 0, poetryMarkup = false, analyzedTokenShare = 1, analyzedUniqueWords = 0 }) {
   const usable = (sections || []).filter((section) => section?.text);
   const allTokens = usable.flatMap((section) => tokensOf(section.text));
   const allSentences = usable.flatMap((section) => sentenceList(section.text));
@@ -158,10 +196,13 @@ export function summarizeCefrSample({ sections, knownWords = new Set(), analyzed
   const analyzedShare = clamp(Number(analyzedTokenShare) || 0, 0, 1);
   const sectionMetricsList = usable.map((section) => {
     const idiom = idiomHitsBySection.get(section.index) || { hits: 0, sampled: 0 };
-    return sectionMetrics(section, knownWords, idiom.hits, idiom.sampled, analyzedWords);
+    return sectionMetrics(section, knownWords, idiom.hits, idiom.sampled, analyzedWordLayers);
   });
   const score = mean(sectionMetricsList.map((item) => item.score));
-  const coverage = mean(sectionMetricsList.map((item) => 1 - item.unfamiliarShare));
+  const unfamiliarShare = mean(sectionMetricsList.map((item) => item.unfamiliarShare));
+  const assessedTokens = sectionMetricsList.reduce((sum, item) => sum + item.assessedTokens, 0);
+  const knownTokens = sectionMetricsList.reduce((sum, item) => sum + item.knownTokens, 0);
+  const coverage = assessedTokens ? knownTokens / assessedTokens : null;
   const averageSentenceWords = mean(sectionMetricsList.map((item) => item.averageSentenceWords));
   const longSentenceShare = mean(sectionMetricsList.map((item) => item.longSentenceShare));
   const complexSentenceShare = mean(sectionMetricsList.map((item) => item.complexSentenceShare));
@@ -180,8 +221,8 @@ export function summarizeCefrSample({ sections, knownWords = new Set(), analyzed
   if (!styleNotes.length) styleNotes.push('سبک شاعرانه، کلاسیک، تاریخی یا محاوره‌ای از این نمونه به‌طور قابل‌اعتماد تشخیص داده نمی‌شود.');
 
   const reasons = [];
-  if (1 - coverage >= 0.20) reasons.push('سهم واژه‌های پیدا‌نشده در دیکشنری آفلاین نسبتاً بالاست');
-  else if (coverage >= 0.88) reasons.push('بخش بزرگی از واژه‌ها در دیکشنری آفلاین پیدا شد');
+  if (unfamiliarShare >= 0.20) reasons.push('سهم واژه‌های نمونه‌شدهٔ پیدا‌نشده در دیکشنری آفلاین نسبتاً بالاست');
+  else if (coverage != null && coverage >= 0.88) reasons.push('بخش بزرگی از واژه‌های نمونه‌شده در دیکشنری آفلاین پیدا شد');
   if (averageSentenceWords >= 20 || longSentenceShare >= 0.25) reasons.push('جمله‌های بلند در نمونه دیده شد');
   if (complexSentenceShare >= 0.20) reasons.push('جمله‌های دارای پیوندهای وابسته‌ساز دیده شد');
   if (idiomSentenceCount > 0) reasons.push('چند اصطلاح شناخته‌شده در نمونه پیدا شد');
@@ -200,7 +241,7 @@ export function summarizeCefrSample({ sections, knownWords = new Set(), analyzed
       sampleTokens: allTokens.length,
       sampleSentences: allSentences.length,
       dictionaryCoverage: coverage,
-      unfamiliarShare: 1 - coverage,
+      unfamiliarShare,
       analyzedTokenShare: analyzedShare,
       analyzedUniqueWords,
       averageSentenceWords,
@@ -295,6 +336,23 @@ function spreadItems(items, maxItems) {
   return [...new Set(Array.from({ length: maxItems }, (_, index) => items[Math.round(index * (items.length - 1) / (maxItems - 1))]))];
 }
 
+/** Spread a fixed lookup budget across frequency ranks instead of only checking common words. */
+export function sampleVocabularyByFrequency(wordCounts, maxPerLayer = Math.floor(MAX_ANALYZED_WORDS / 5)) {
+  const ranked = [...wordCounts.entries()].sort((a, b) => b[1] - a[1]);
+  const rankRanges = [[0, 100], [100, 300], [300, 700], [700, 1_500], [1_500, Infinity]];
+  return rankRanges.flatMap(([start, end], index) => {
+    const entries = ranked.slice(start, end);
+    if (!entries.length) return [];
+    const sampledWords = new Set(spreadItems(entries, Math.min(entries.length, maxPerLayer)).map(([word]) => word));
+    return [{
+      index,
+      words: new Set(entries.map(([word]) => word)),
+      sampledWords,
+      tokenMass: entries.reduce((sum, [, count]) => sum + count, 0),
+    }];
+  });
+}
+
 export async function estimateAndStoreDifficulty(bookId, blob) {
   try {
     const sample = await extractBookSample(blob);
@@ -314,7 +372,8 @@ export async function estimateAndStoreDifficulty(bookId, blob) {
 
     await waitDictionaryReady();
     const savedWords = await listWords(); // legacy estimate only; saved cards do not affect book CEFR suggestion
-    const prioritizedTerms = [...tokenData.counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, MAX_ANALYZED_WORDS).map(([word]) => word);
+    const analyzedWordLayers = sampleVocabularyByFrequency(tokenData.counts);
+    const prioritizedTerms = analyzedWordLayers.flatMap((layer) => [...layer.sampledWords]);
     const knownWords = new Set();
     const analyzedWords = new Set(prioritizedTerms);
     for (let i = 0; i < prioritizedTerms.length; i += 12) {
@@ -345,7 +404,7 @@ export async function estimateAndStoreDifficulty(bookId, blob) {
     const readingLevelEstimate = summarizeCefrSample({
       sections: sample.sections,
       knownWords,
-      analyzedWords,
+      analyzedWordLayers,
       idiomHitsBySection,
       totalSpineSections: sample.totalSpineSections,
       poetryMarkup: sample.poetryMarkup,
@@ -390,6 +449,7 @@ export function compareCefrLevel(recommendation, targetLevel) {
   const endIndex = LEVEL_INDEX.get(recommendation?.endLevel);
   if (targetIndex == null || startIndex == null || endIndex == null) return null;
   const distance = targetIndex < startIndex ? startIndex - targetIndex : targetIndex > endIndex ? targetIndex - endIndex : 0;
-  if (distance >= 2) return { far: true, distance, message: `این تخمین حدود ${distance} پله با سطح انتخابی شما (${targetLevel}) فاصله دارد؛ شاید کتاب چالش‌برانگیز باشد، اما شروع مطالعه کاملاً به انتخاب شماست.` };
-  return { far: false, distance, message: `این تخمین به سطح انتخابی شما (${targetLevel}) نزدیک است؛ باز هم ممکن است تجربهٔ هر خواننده متفاوت باشد.` };
+  const targetLabel = `${cefrUserLabel(targetLevel)} — ${targetLevel}`;
+  if (distance >= 2) return { far: true, distance, message: `این تخمین حدود ${distance} پله با سطح انتخابی شما (${targetLabel}) فاصله دارد؛ شاید کتاب چالش‌برانگیز باشد، اما شروع مطالعه کاملاً به انتخاب شماست.` };
+  return { far: false, distance, message: `این تخمین به سطح انتخابی شما (${targetLabel}) نزدیک است؛ باز هم ممکن است تجربهٔ هر خواننده متفاوت باشد.` };
 }
