@@ -3,7 +3,7 @@
 // official CEFR rating or as a measure of the reader's own proficiency.
 import JSZip from 'jszip';
 import { dictionaryLookup, waitDictionaryReady } from './dictionary.js';
-import { listWords, updateBook } from './db.js';
+import { getBook, listWords, updateBook } from './db.js';
 import { normalizeTerm } from './text.js';
 
 const ANALYSIS_VERSION = 1;
@@ -78,14 +78,16 @@ function bucket(value, cutoffs) {
   return score;
 }
 
-function sectionMetrics(section, knownWords, idiomSentenceCount = 0, idiomSentenceSampleCount = 0) {
+function sectionMetrics(section, knownWords, idiomSentenceCount = 0, idiomSentenceSampleCount = 0, analyzedWords = null) {
   const terms = tokensOf(section.text);
   const sentences = sentenceList(section.text);
   const sentenceLengths = sentences.map((sentence) => tokensOf(sentence).length);
   const termCounts = new Map();
   for (const term of terms) termCounts.set(term, (termCounts.get(term) || 0) + 1);
-  const knownTokens = [...termCounts].reduce((sum, [term, count]) => sum + (knownWords.has(term) ? count : 0), 0);
-  const unfamiliarShare = terms.length ? 1 - knownTokens / terms.length : 1;
+  const assessedTerms = analyzedWords ? [...termCounts].filter(([term]) => analyzedWords.has(term)) : [...termCounts];
+  const assessedTokens = assessedTerms.reduce((sum, [, count]) => sum + count, 0);
+  const knownTokens = assessedTerms.reduce((sum, [term, count]) => sum + (knownWords.has(term) ? count : 0), 0);
+  const unfamiliarShare = assessedTokens ? 1 - knownTokens / assessedTokens : 0;
   const averageSentenceWords = mean(sentenceLengths);
   const longSentenceShare = sentences.length
     ? sentenceLengths.filter((length) => length >= 25).length / sentences.length : 0;
@@ -115,7 +117,7 @@ function recommendationForScore(score, confidence) {
   const rounded = clamp(Math.round(score), 0, CEFR_LEVELS.length - 1);
   if (confidence === 'high' && Math.abs(score - rounded) <= 0.30) {
     const level = CEFR_LEVELS[rounded];
-    return { kind: 'around', startLevel: level.code, endLevel: level.code, label: `حدود ${level.code}` };
+    return { kind: 'around', startLevel: level.code, endLevel: level.code, label: `حدود ${level.code}`, badgeLabel: `تخمین ${level.code}` };
   }
   let lower = clamp(Math.floor(score), 0, CEFR_LEVELS.length - 1);
   let upper = clamp(Math.ceil(score), 0, CEFR_LEVELS.length - 1);
@@ -130,6 +132,7 @@ function recommendationForScore(score, confidence) {
     startLevel: CEFR_LEVELS[lower].code,
     endLevel: CEFR_LEVELS[upper].code,
     label: `بین ${CEFR_LEVELS[lower].code} و ${CEFR_LEVELS[upper].code}`,
+    badgeLabel: `تخمین ${CEFR_LEVELS[lower].code}–${CEFR_LEVELS[upper].code}`,
   };
 }
 
@@ -137,16 +140,16 @@ function confidenceForSample(sectionMetricsList, totalTokens, analyzedShare) {
   const count = sectionMetricsList.length;
   const variation = stddev(sectionMetricsList.map((item) => item.score));
   if (count >= 6 && totalTokens >= 1_500 && variation <= 0.55 && analyzedShare >= 0.85) {
-    return { value: 'high', label: 'زیاد', reason: `${count} بخشِ پراکنده و سیگنال‌های نسبتاً هم‌سو بررسی شد.` };
+    return { value: 'high', label: 'نمونهٔ کافی', reason: `${count} بخشِ پراکنده و سیگنال‌های نسبتاً هم‌سو بررسی شد.` };
   }
   if (count >= 4 && totalTokens >= 900 && variation <= 1.15 && analyzedShare >= 0.70) {
-    return { value: 'medium', label: 'متوسط', reason: `${count} بخش بررسی شد، اما نمونه یا نشانه‌ها هنوز کمی تفاوت دارند.` };
+    return { value: 'medium', label: 'نمونهٔ تقریباً کافی', reason: `${count} بخش بررسی شد، اما نمونه یا نشانه‌ها هنوز کمی تفاوت دارند.` };
   }
-  return { value: 'low', label: 'کم', reason: `فقط ${count} بخشِ قابل استفاده یا نمونه/نشانه‌های کم‌ثبات‌تری در دسترس بود.` };
+  return { value: 'low', label: 'نمونهٔ ناکافی', reason: `فقط ${count} بخشِ قابل استفاده یا نمونه/نشانه‌های کم‌ثبات‌تری در دسترس بود.` };
 }
 
 /** Pure analysis layer, separately testable from EPUB parsing and browser dictionary APIs. */
-export function summarizeCefrSample({ sections, knownWords = new Set(), idiomHitsBySection = new Map(), totalSpineSections = 0, poetryMarkup = false, analyzedTokenShare = 1, analyzedUniqueWords = 0 }) {
+export function summarizeCefrSample({ sections, knownWords = new Set(), analyzedWords = null, idiomHitsBySection = new Map(), totalSpineSections = 0, poetryMarkup = false, analyzedTokenShare = 1, analyzedUniqueWords = 0 }) {
   const usable = (sections || []).filter((section) => section?.text);
   const allTokens = usable.flatMap((section) => tokensOf(section.text));
   const allSentences = usable.flatMap((section) => sentenceList(section.text));
@@ -155,7 +158,7 @@ export function summarizeCefrSample({ sections, knownWords = new Set(), idiomHit
   const analyzedShare = clamp(Number(analyzedTokenShare) || 0, 0, 1);
   const sectionMetricsList = usable.map((section) => {
     const idiom = idiomHitsBySection.get(section.index) || { hits: 0, sampled: 0 };
-    return sectionMetrics(section, knownWords, idiom.hits, idiom.sampled);
+    return sectionMetrics(section, knownWords, idiom.hits, idiom.sampled, analyzedWords);
   });
   const score = mean(sectionMetricsList.map((item) => item.score));
   const coverage = mean(sectionMetricsList.map((item) => 1 - item.unfamiliarShare));
@@ -303,6 +306,7 @@ export async function estimateAndStoreDifficulty(bookId, blob) {
         difficultyStatus: 'insufficient',
         readingLevelEstimate: null,
         cefrEstimateStatus: 'insufficient',
+        cefrAnalysisAttempts: 0,
         cefrAnalysisVersion: ANALYSIS_VERSION,
       });
       return null;
@@ -334,12 +338,14 @@ export async function estimateAndStoreDifficulty(bookId, blob) {
       idiomHitsBySection.set(sentence.sectionIndex, current);
     }
 
-    // Unexamined unique terms count as unknown in the rough proxy and reduce confidence.
+    // Only examined terms contribute to lexical unfamiliarity; coverage of the
+    // entire sample is tracked separately and lowers sample adequacy.
     const assessedTokens = [...analyzedWords].reduce((sum, word) => sum + (tokenData.counts.get(word) || 0), 0);
     const coverageOfSample = tokenData.total ? assessedTokens / tokenData.total : 0;
     const readingLevelEstimate = summarizeCefrSample({
       sections: sample.sections,
       knownWords,
+      analyzedWords,
       idiomHitsBySection,
       totalSpineSections: sample.totalSpineSections,
       poetryMarkup: sample.poetryMarkup,
@@ -353,23 +359,29 @@ export async function estimateAndStoreDifficulty(bookId, blob) {
       difficultyStatus: legacyEstimate ? 'ready' : 'insufficient',
       readingLevelEstimate,
       cefrEstimateStatus: readingLevelEstimate ? 'ready' : 'insufficient',
+      cefrAnalysisAttempts: 0,
       cefrAnalysisVersion: ANALYSIS_VERSION,
     });
     return readingLevelEstimate;
   } catch {
+    const attempts = await getBook(bookId)
+      .then((book) => (Number(book?.cefrAnalysisAttempts) || 0) + 1)
+      .catch(() => 3);
     await updateBook(bookId, {
       difficultyEstimate: null,
       difficultyStatus: 'insufficient',
       readingLevelEstimate: null,
-      cefrEstimateStatus: 'insufficient',
-      cefrAnalysisVersion: ANALYSIS_VERSION,
+      cefrEstimateStatus: attempts >= 3 ? 'insufficient' : 'error',
+      cefrAnalysisAttempts: attempts,
+      ...(attempts >= 3 ? { cefrAnalysisVersion: ANALYSIS_VERSION } : {}),
     }).catch(() => {});
     return null;
   }
 }
 
 export function isCefrAnalysisCurrent(book) {
-  return Number(book?.cefrAnalysisVersion) === ANALYSIS_VERSION;
+  return Number(book?.cefrAnalysisVersion) === ANALYSIS_VERSION
+    && !(book?.cefrEstimateStatus === 'error' && (Number(book?.cefrAnalysisAttempts) || 0) < 3);
 }
 
 export function compareCefrLevel(recommendation, targetLevel) {

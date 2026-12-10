@@ -393,14 +393,35 @@ try {
 
   await gotoHash('#/library', '.book-card');
   const firstBookId = await page.locator('.book-card').first().getAttribute('data-id');
-  const firstBookCard = page.locator(`.book-card[data-id="${firstBookId}"]`);
+  let firstBookCard = page.locator(`.book-card[data-id="${firstBookId}"]`);
+  const cardSemantics = await firstBookCard.evaluate((card) => !card.hasAttribute('role') && !card.hasAttribute('tabindex')
+    && card.querySelector('[data-open-reader]')?.tagName === 'BUTTON'
+    && [...card.querySelectorAll('button')].map((button) => button.className).join('|').includes('book-open-btn'));
+  check('library card uses a real keyboard-operable title button without nested button role', cardSemantics);
+  const automaticBadge = firstBookCard.locator('.difficulty-estimate');
+  await automaticBadge.waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
+  check('automatic book badge explicitly identifies the CEFR level as an estimate', (await automaticBadge.textContent().catch(() => '')).startsWith('تخمین '));
+  const titleButton = firstBookCard.locator('[data-open-reader]');
+  await titleButton.focus();
+  await page.keyboard.press('Tab');
+  const levelControlFollowsTitle = await page.evaluate(() => document.activeElement?.classList.contains('difficulty-estimate'));
+  await page.keyboard.press('Tab');
+  const settingsFollowLevel = await page.evaluate(() => document.activeElement?.classList.contains('book-level-btn'));
+  await page.keyboard.press('Tab');
+  const deleteFollowsSettings = await page.evaluate(() => document.activeElement?.classList.contains('book-delete-btn'));
+  check('Tab order moves from title to level, settings, then delete controls', levelControlFollowsTitle && settingsFollowLevel && deleteFollowsSettings);
+  await titleButton.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => location.hash.startsWith('#/reader/'), null, { timeout: 15000 });
+  await gotoHash('#/library', '.book-card');
+  firstBookCard = page.locator(`.book-card[data-id="${firstBookId}"]`);
   await firstBookCard.locator('[data-level-settings]').click();
   await page.selectOption('#book-cefr-choice', 'manual');
   await page.selectOption('#book-cefr-manual', 'A2');
   await page.getByRole('button', { name: 'ذخیره', exact: true }).click();
   check('manual CEFR reading label can be saved per book', (await firstBookCard.locator('.difficulty-manual').textContent()).includes('A2'));
   await firstBookCard.locator('.difficulty-manual').click();
-  check('CEFR detail panel distinguishes the book estimate from user level and official ratings', await page.locator('.modal').textContent().then((text) => text.includes('سطح پیشنهادی برای خواندن') && text.includes('نه سطح رسمی ناشر')));
+  check('CEFR detail panel separates sample adequacy from official CEFR accuracy', await page.locator('.modal').textContent().then((text) => text.includes('سطح پیشنهادی برای خواندن') && text.includes('نه سطح رسمی ناشر') && text.includes('کفایت نمونه برای این تخمین') && text.includes('نه دقت علمیِ برچسب CEFR')));
   await page.getByRole('button', { name: 'تغییر نمایش یا سطح شخصی' }).click();
   await page.selectOption('#book-cefr-choice', 'hidden');
   await page.getByRole('button', { name: 'ذخیره', exact: true }).click();

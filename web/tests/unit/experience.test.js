@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { clozeSentence, highlightTerm } from '../../src/views/review.js';
-import { summarizeDifficulty, summarizeCefrSample, spreadSampleIndices } from '../../src/lib/epubDifficulty.js';
+import { summarizeDifficulty, summarizeCefrSample, spreadSampleIndices, isCefrAnalysisCurrent } from '../../src/lib/epubDifficulty.js';
 
 test('review prompt blanks only the target and escapes book content', () => {
   const html = clozeSentence('She was ready to accept it. <script>alert(1)</script>', 'ready');
@@ -31,12 +31,45 @@ test('CEFR estimate requires multiple sections and reports sample confidence plu
   const vocabulary = new Set(sections.flatMap((section) => section.text.toLowerCase().match(/[a-z]+/g)));
   const estimate = summarizeCefrSample({ sections, knownWords: vocabulary, totalSpineSections: 20, analyzedTokenShare: 1 });
   assert.ok(estimate.recommendation.label.startsWith('بین ') || estimate.recommendation.label.startsWith('حدود '));
+  assert.match(estimate.recommendation.badgeLabel, /^تخمین (?:[A-C][12]–[A-C][12]|[A-C][12])$/);
   assert.equal(estimate.confidence.value, 'medium');
+  assert.equal(estimate.confidence.label, 'نمونهٔ تقریباً کافی');
   assert.equal(estimate.signals.sampleSections, 4);
   assert.equal(estimate.signals.totalSpineSections, 20);
   assert.ok(estimate.signals.averageSentenceWords > 0);
   assert.ok(estimate.reason.length > 0);
   assert.equal(summarizeCefrSample({ sections: sections.slice(0, 1), knownWords: vocabulary }), null);
+});
+
+test('transient CEFR errors remain eligible for retry until the third failed attempt', () => {
+  assert.equal(isCefrAnalysisCurrent({ cefrEstimateStatus: 'error', cefrAnalysisAttempts: 1 }), false);
+  assert.equal(isCefrAnalysisCurrent({ cefrEstimateStatus: 'error', cefrAnalysisAttempts: 2 }), false);
+  assert.equal(isCefrAnalysisCurrent({ cefrEstimateStatus: 'insufficient', cefrAnalysisAttempts: 3, cefrAnalysisVersion: 1 }), true);
+  assert.equal(isCefrAnalysisCurrent({ cefrEstimateStatus: 'ready', cefrAnalysisVersion: 1 }), true);
+});
+
+test('unexamined vocabulary in word-rich books does not count as unfamiliar', () => {
+  const common = 'The traveler walked beside the quiet river and watched old houses in morning light.';
+  const analyzedWords = new Set(common.toLowerCase().match(/[a-z]+/g));
+  const knownWords = new Set(analyzedWords);
+  const sections = Array.from({ length: 4 }, (_, index) => ({
+    index,
+    text: Array.from({ length: 30 }, (_, sentence) => {
+      const suffix = `${String.fromCharCode(97 + Math.floor(sentence / 26))}${String.fromCharCode(97 + sentence % 26)}`;
+      return common.replace('traveler', `rareword${index}${suffix}`);
+    }).join(' '),
+  }));
+  const estimate = summarizeCefrSample({
+    sections,
+    knownWords,
+    analyzedWords,
+    analyzedTokenShare: 0.65,
+  });
+  assert.ok(estimate);
+  assert.equal(estimate.signals.unfamiliarShare, 0);
+  assert.equal(estimate.signals.dictionaryCoverage, 1);
+  assert.equal(estimate.signals.analyzedTokenShare, 0.65);
+  assert.equal(estimate.confidence.value, 'low');
 });
 
 test('difficulty estimate uses only unique sample terms, dictionary coverage and saved terms', () => {

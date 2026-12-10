@@ -145,14 +145,15 @@ export async function renderLibrary(container) {
       const compare = recommendation && choice === 'auto' ? compareCefrLevel(recommendation, store.settings.targetCefrLevel) : null;
       const levelMarkup = choice === 'hidden' ? '' : choice === 'manual'
         ? (manualLevel ? `<button type="button" class="difficulty-badge difficulty-manual" data-level-details="${book.id}" aria-label="سطح انتخابی شما ${manualLevel}؛ نمایش جزئیات تخمین">سطح انتخابی: ${manualLevel}</button>` : '<span class="book-difficulty muted">سطح دستی هنوز انتخاب نشده است.</span>')
-        : estimate?.recommendation ? `<button type="button" class="difficulty-badge difficulty-estimate" data-level-details="${book.id}" aria-label="جزئیات سطح پیشنهادی برای خواندن ${escapeHtml(estimate.recommendation.label)}">${escapeHtml(estimate.recommendation.label)}</button>`
+        : estimate?.recommendation ? `<button type="button" class="difficulty-badge difficulty-estimate" data-level-details="${book.id}" aria-label="جزئیات تخمین سطح برای خواندن ${escapeHtml(estimate.recommendation.badgeLabel || estimate.recommendation.label)}">${escapeHtml(estimate.recommendation.badgeLabel || estimate.recommendation.label)}</button>`
           : book.cefrEstimateStatus === 'insufficient' ? '<span class="book-difficulty muted">اطلاعات کافی برای تخمین سطح نداریم.</span>'
-            : '<span class="book-difficulty muted">در حال تخمین نمونهٔ کتاب…</span>';
+            : book.cefrEstimateStatus === 'error' ? '<span class="book-difficulty muted">تخمین سطح انجام نشد؛ دفعهٔ بعد دوباره تلاش می‌شود.</span>'
+              : '<span class="book-difficulty muted">در حال تخمین نمونهٔ کتاب…</span>';
       return `
-        <article class="book-card" data-id="${book.id}" tabindex="0" role="button" aria-label="${escapeHtml(book.title)}">
+        <article class="book-card" data-id="${book.id}">
           ${cover}
           <div class="book-info">
-            <h3 class="book-title" dir="auto">${escapeHtml(book.title)}</h3>
+            <h3 class="book-title"><button type="button" class="book-open-btn" data-open-reader="${book.id}" dir="auto">${escapeHtml(book.title)}</button></h3>
             <p class="book-author" dir="auto">${escapeHtml(book.author || 'نویسنده نامشخص')}</p>
             ${bookWords.length ? `<p class="book-word-count">${faDigits(bookWords.length)} واژهٔ ذخیره‌شده${reviewedBookWords ? ` · ${faDigits(reviewedBookWords)} مرورشده` : ''}</p>` : ''}
             ${choice === 'hidden' ? '' : `<div class="book-cefr-summary">${levelMarkup}${compare?.far ? '<span class="cefr-level-hint">ممکن است برای سطح انتخابی شما چالش‌برانگیز باشد؛ شروع مطالعه آزاد است.</span>' : ''}</div>`}
@@ -269,10 +270,14 @@ export async function renderLibrary(container) {
       });
     }
 
+    container.querySelectorAll('[data-open-reader]').forEach((btn) => {
+      btn.addEventListener('click', (e) => { e.stopPropagation(); navigate(`#/reader/${btn.dataset.openReader}`); });
+    });
     container.querySelectorAll('.book-card').forEach((card) => {
-      const open = () => navigate(`#/reader/${card.dataset.id}`);
-      card.addEventListener('click', (e) => { if (!e.target.closest('[data-delete],[data-level-settings],[data-level-details]')) open(); });
-      card.addEventListener('keydown', (e) => { if (e.target === card && e.key === 'Enter') open(); });
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('button, a, select, input')) return;
+        navigate(`#/reader/${card.dataset.id}`);
+      });
     });
     container.querySelectorAll('[data-level-details]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
@@ -317,7 +322,7 @@ export async function renderLibrary(container) {
       ${recommendation ? `
         <div class="cefr-recommendation"><b>${escapeHtml(recommendation.label)}</b><p>${levels.map((level) => `<span><b>${level.code} — ${escapeHtml(level.title)}:</b> ${escapeHtml(level.description)}</span>`).join('<br>')}</p></div>
         <p><b>چرا؟</b> ${escapeHtml(estimate.reason || 'چند نشانهٔ واژگانی و جمله‌ای از نمونه بررسی شد.')}</p>
-        <section class="cefr-confidence"><b>اطمینان از نمونه: ${escapeHtml(estimate.confidence?.label || 'کم')}</b><p>${escapeHtml(estimate.confidence?.reason || 'نمونه محدود است.')}</p><small>این میزان فقط پایداری و گستردگی نمونه را می‌گوید، نه دقت علمیِ برچسب CEFR.</small></section>
+        <section class="cefr-confidence"><b>کفایت نمونه برای این تخمین: ${escapeHtml(estimate.confidence?.label || 'نمونهٔ ناکافی')}</b><p>${escapeHtml(estimate.confidence?.reason || 'نمونه محدود است.')}</p><small>این میزان فقط پایداری و گستردگی نمونه را می‌گوید، نه دقت علمیِ برچسب CEFR.</small></section>
         ${signals ? `<section><h4>نشانه‌های بررسی‌شده</h4><ul>
           <li>${faDigits(signals.sampleSections)} بخش از ${faDigits(signals.totalSpineSections)} بخشِ متن نمونه‌گیری شد؛ ${faDigits(signals.sampleTokens)} واژه و ${faDigits(signals.sampleSentences)} جمله.</li>
           <li>میانگین پوشش واژگانِ بخش‌های نمونه در دیکشنری آفلاین ${percent(signals.dictionaryCoverage)}٪ بود؛ حداکثر ${faDigits(signals.analyzedUniqueWords)} واژهٔ یکتای پرتکرار (پوشش تحلیل ${percent(signals.analyzedTokenShare)}٪ از توکن‌های نمونه) بررسی شد. این فقط جانشین تقریبی است، نه فهرست سطح‌بندی‌شدهٔ CEFR.</li>
