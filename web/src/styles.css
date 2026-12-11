@@ -256,9 +256,10 @@ h1, h2, h3 { margin: 0; line-height: 1.35; }
 }
 .meta-chip { font-size: var(--fs-xs); color: var(--muted); }
 .online-book-description {
-  color: var(--muted); font-size: var(--fs-sm); margin: 0 0 var(--s2); line-height: 1.7;
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  width: 100%; color: var(--muted); font-size: var(--fs-sm); margin: 0 0 var(--s2); line-height: 1.7;
 }
+.online-book-description summary { color: var(--primary-deep); cursor: pointer; font-weight: 600; }
+.online-book-description p { margin: var(--s1) 0 0; }
 .online-book-license { width: 100%; font-size: var(--fs-xs); color: var(--muted); margin-bottom: var(--s2); }
 .online-book-license summary { cursor: pointer; color: var(--primary-deep); font-weight: 700; padding: 4px 0; }
 .online-book-attribution { font-size: var(--fs-xs); color: var(--muted); margin: 4px 0 var(--s2); line-height: 1.6; }
@@ -788,24 +789,83 @@ body:has(#app.fullscreen) #toast-root { bottom: 24px; }
 }
 .book-word-count { color: var(--muted); font-size: var(--fs-xs); margin: 2px 0 6px; }
 
-/* ============================================================ گوشی: کارت‌های کتاب به فهرست عمودی
-   در عرض کم، گرید دوستونی کارت‌ها را شلوغ و برچسب سطح را پهن‌تر از کارت می‌کرد. */
+/* ============================================================ چیدمان کتابخانه روی گوشی */
 @media (max-width: 560px) {
-  .book-grid { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
-  .book-card { flex-direction: row; align-items: stretch; }
-  .book-card .book-cover { width: 84px; flex: 0 0 84px; aspect-ratio: auto; height: auto; }
-  .book-card .book-info { display: flex; flex-direction: column; justify-content: center; padding: var(--s3); }
-  .book-card .book-author { margin-bottom: var(--s2); }
-  .book-card .book-word-count { margin: 0 0 4px; }
-  .book-card .book-cefr-summary { margin: 0 0 6px; }
-  .online-book-card { flex-direction: row; align-items: stretch; }
-  .online-book-media { flex: 0 0 84px; }
-  .online-book-media .book-cover { height: 100%; aspect-ratio: auto; }
-  .online-book-description { -webkit-line-clamp: 2; }
+  #app.catalog-theme {
+    --bg: #15181d;
+    --card: #20242b;
+    --ink: #f2f4f7;
+    --muted: #b5bdc8;
+    --border: #343a44;
+    --primary: #27b4b2;
+    --primary-deep: #51d0ca;
+    --primary-strong: #087f80;
+    --primary-soft: #26383b;
+    --green-soft: #24382f;
+    --shadow-sm: 0 3px 12px rgba(0, 0, 0, .2);
+    color-scheme: dark;
+  }
+  #app.catalog-theme .app-header { background: #171a20; box-shadow: none; border-bottom: 1px solid var(--border); }
+  #app.catalog-theme .bottom-nav { background: #171a20; border-top-color: var(--border); }
+  #app.catalog-theme .app-view { background: var(--bg); }
+  #app.catalog-theme .page { padding: 16px 14px 28px; }
+  #app.catalog-theme .page-head { gap: var(--s3); margin-bottom: var(--s4); }
+  #app.catalog-theme .page-head h1 { font-size: 1.35rem; }
+  #app.catalog-theme .page-head p { color: var(--muted); }
+  #app.catalog-theme .library-actions { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  #app.catalog-theme .library-actions .btn { min-width: 0; min-height: 44px; padding: 8px; font-size: var(--fs-xs); }
+  #app.catalog-theme .home-row { grid-template-columns: minmax(0, 1fr); gap: 10px; margin-bottom: 14px; }
+  #app.catalog-theme .continue-card { gap: 10px; padding: 11px; }
+  #app.catalog-theme .continue-cover { width: 48px; height: 72px; }
+  #app.catalog-theme .continue-title { font-size: var(--fs-sm); }
+  #app.catalog-theme .continue-card .btn { flex: 0 0 auto; padding: 10px 12px; font-size: var(--fs-xs); }
+  #app.catalog-theme .progress-card,
+  #app.catalog-theme .continue-card,
+  #app.catalog-theme .review-due-card,
+  #app.catalog-theme .book-card,
+  #app.catalog-theme .online-book-card { border-color: var(--border); background: var(--card); box-shadow: var(--shadow-sm); }
+  #app.catalog-theme .progress-stat { background: #292e36; }
+  #app.catalog-theme .book-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
+  #app.catalog-theme .book-card { min-width: 0; border-radius: 12px; }
+  #app.catalog-theme .book-card .book-cover { width: 100%; height: auto; flex: initial; aspect-ratio: 2 / 3; object-fit: cover; }
+  #app.catalog-theme .book-card .book-info { min-width: 0; padding: 9px; display: flex; flex-direction: column; gap: 3px; }
+  #app.catalog-theme .book-card .book-title { font-size: var(--fs-sm); line-height: 1.45; margin: 0; min-height: 2.8em; }
+  #app.catalog-theme .book-card .book-author { font-size: 12px; margin: 0 0 3px; }
+  #app.catalog-theme .book-card .book-word-count { margin: 0 0 2px; font-size: 12px; }
+  #app.catalog-theme .book-card .book-cefr-summary { min-width: 0; margin: 0 0 4px; }
+  #app.catalog-theme .book-card .difficulty-badge { min-height: 36px; width: 100%; justify-content: center; border-radius: 9px; padding: 4px 6px; font-size: 11px; }
+  #app.catalog-theme .book-card .book-foot { flex-direction: column; align-items: stretch; gap: 2px; }
+  #app.catalog-theme .book-card .book-progress-label { font-size: 12px; }
+  #app.catalog-theme .book-card .book-actions { justify-content: flex-start; gap: 2px; }
+  #app.catalog-theme .book-card .book-actions .icon-btn { width: 40px; height: 40px; }
+  #app.catalog-theme .book-card .book-level-btn { color: var(--primary-deep); }
+  #app.catalog-theme .book-card .book-delete-btn { color: #c5cbd3; }
+  #app.catalog-theme .online-library-head { align-items: flex-start; }
+  #app.catalog-theme .online-library-title { align-items: flex-start; }
+  #app.catalog-theme .online-library-title h1 { font-size: 1.3rem; }
+  #app.catalog-theme .online-library-title p { font-size: var(--fs-xs); }
+  #app.catalog-theme .online-library-actions .btn { min-height: 44px; padding: 8px 10px; font-size: var(--fs-xs); }
+  #app.catalog-theme .online-search { background: #252a32; border-color: var(--border); color: var(--ink); }
+  #app.catalog-theme .online-search input { color: var(--ink); }
+  #app.catalog-theme .online-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
+  #app.catalog-theme .online-book-card { min-width: 0; border-radius: 12px; }
+  #app.catalog-theme .online-book-media { flex: initial; position: relative; }
+  #app.catalog-theme .online-book-media .book-cover { width: 100%; height: auto; aspect-ratio: 2 / 3; }
+  #app.catalog-theme .online-book-info { min-width: 0; padding: 9px; }
+  #app.catalog-theme .online-book-info .book-title { font-size: var(--fs-sm); line-height: 1.45; min-height: 2.8em; margin: 0; }
+  #app.catalog-theme .online-book-info .book-author { margin: 2px 0 6px; font-size: 12px; }
+  #app.catalog-theme .online-book-badges { align-items: flex-start; flex-direction: column; gap: 3px; margin-bottom: 4px; }
+  #app.catalog-theme .level-chip { max-width: 100%; white-space: normal; line-height: 1.4; padding: 3px 7px; font-size: 11px; }
+  #app.catalog-theme .meta-chip { font-size: 11px; }
+  #app.catalog-theme .online-book-description { width: 100%; margin: 0 0 5px; font-size: 12px; }
+  #app.catalog-theme .online-book-description summary { color: var(--muted); cursor: pointer; line-height: 1.5; }
+  #app.catalog-theme .online-book-description p { margin: 4px 0 0; line-height: 1.6; }
+  #app.catalog-theme .online-book-license { margin: 0 0 5px; }
+  #app.catalog-theme .online-book-license summary { font-size: 12px; min-height: 36px; }
+  #app.catalog-theme .online-book-actions { padding-top: 5px; }
+  #app.catalog-theme .online-book-actions .btn { min-height: 44px; padding: 8px 5px; font-size: 12px; }
   .drop-zone { padding: var(--s4); gap: var(--s1); }
   .drop-zone .icon { width: 22px; height: 22px; }
-  /* در گوشی، فهرست کتاب‌ها بلافاصله بعد از کارت «ادامهٔ مطالعه» می‌آید و آمار و
-     ناحیهٔ بارگذاری به پایین صفحه منتقل می‌شوند تا صفحه شلوغ نباشد. */
   .library-page { display: flex; flex-direction: column; }
   .library-page > .page-head { order: 0; }
   .library-page > .empty-hero { order: 1; }
