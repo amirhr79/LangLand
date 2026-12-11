@@ -260,9 +260,10 @@ export async function listReviews() {
 // ------------------------------------------------------------- settings ----
 
 export const DEFAULT_SETTINGS = {
+  appTheme: 'dark',
   readerFontSize: 18,
   readerLineHeight: 1.7,
-  readerTheme: 'sepia',
+  readerTheme: 'dark',
   readerFlow: 'paginated',
   desiredRetention: 0.9,
   ttsEnabled: true,
@@ -280,6 +281,7 @@ export async function loadSettings() {
   const rows = await db.getAll('settings');
   const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   return {
+    appTheme: ['dark', 'light'].includes(map.appTheme) ? map.appTheme : DEFAULT_SETTINGS.appTheme,
     readerFontSize: Number(map.readerFontSize ?? DEFAULT_SETTINGS.readerFontSize),
     readerLineHeight: Math.min(2, Math.max(1.5, Number(map.readerLineHeight ?? DEFAULT_SETTINGS.readerLineHeight))),
     readerTheme: map.readerTheme ?? DEFAULT_SETTINGS.readerTheme,

@@ -15,7 +15,7 @@ import { mergeContexts } from '../lib/wordMerge.js';
 const THEMES = {
   light: { bg: '#FFFFFF', fg: '#1A1A1A' },
   sepia: { bg: '#FBF0D9', fg: '#3B2F2F' },
-  dark: { bg: '#121212', fg: '#DDDDDD' },
+  dark: { bg: '#1b2027', fg: '#f2f4f7' },
 };
 
 function mapFlow(flow) {
@@ -107,6 +107,7 @@ export async function renderReader(container, bookId) {
         <button class="icon-btn" id="reader-back" aria-label="بازگشت">${icon('back', 22)}</button>
         <div class="reader-title"><b dir="auto">${escapeHtml(book.title)}</b><span id="reader-chapter" class="muted small"></span></div>
         <div class="reader-top-actions">
+          <button class="icon-btn" id="reader-find" aria-label="جستجو در کتاب" title="جستجو در کتاب">${icon('search', 20)}</button>
           <button class="icon-btn" id="reader-toc" aria-label="فهرست فصل‌ها">${icon('list', 20)}</button>
           <button class="icon-btn" id="reader-settings" aria-label="تنظیمات ظاهر متن">${icon('font', 20)}</button>
         </div>
@@ -201,7 +202,7 @@ export async function renderReader(container, bookId) {
       },
       p: { margin: '0 0 0.9em !important' },
       a: { color: 'inherit !important' },
-      '::selection': { background: 'rgba(124, 58, 237, 0.22)' },
+      '::selection': { background: 'rgba(39, 180, 178, 0.28)' },
     });
     rendition.themes.select('ll');
     rendition.themes.fontSize(`${store.settings.readerFontSize}px`);
@@ -210,7 +211,7 @@ export async function renderReader(container, bookId) {
   // ---- رنگی‌کردن خودِ واژه (بدون هایلایت/پس‌زمینه) ----
   // از CSS Custom Highlight API استفاده می‌کنیم: فقط color روی ::highlight اعمال می‌شود.
   function wordColor() {
-    return store.settings.readerTheme === 'dark' ? '#A78BFA' : '#7C3AED';
+    return store.settings.readerTheme === 'dark' ? '#51d0ca' : '#7C3AED';
   }
   function injectWordColorCss(contents) {
     const c = wordColor();
@@ -437,8 +438,6 @@ export async function renderReader(container, bookId) {
           && (context.chapter || '') === selectedChapter && (context.cfi || null) === (cfi || null)));
       const entriesHtml = lookup.entries.map((e) => `<div class="dict-entry">${entryHeadHtml(e)}${sensesHtml(e.senses)}${idiomDetailsHtml(e)}</div>`).join('');
       body.innerHTML = `
-        <div class="dict-sheet-term" dir="ltr">${escapeHtml(text)}</div>
-        <p class="muted small saved-color-note">در متن کتاب، بنفش‌شدن خودِ واژه یعنی آن واژه در لایتنر ذخیره شده است؛ این رنگ وضعیتِ ذخیره را نشان می‌دهد.</p>
         ${lookup.entries.length ? entriesHtml : `<div class="notice notice-warn">${icon('info', 18)}<span>معنی پیدا نشد.</span></div>`}
         ${lookup.notFound.length ? `<div class="chips not-found">${lookup.notFound.map((w) => `<span class="chip chip-muted" dir="ltr">${escapeHtml(w)}</span>`).join('')}</div>` : ''}
         ${sentence ? `<blockquote class="sentence" dir="ltr">${escapeHtml(sentence)}</blockquote>` : ''}
@@ -610,7 +609,6 @@ export async function renderReader(container, bookId) {
       </article>`).join('')}</section>` : '';
     body.innerHTML = `
       <div class="dict-sheet-term" dir="ltr">${escapeHtml(word.term)}</div>
-      <p class="muted small saved-color-note">بنفش‌شدن واژه در متن، نشانگر ذخیره‌شدن همان واژه در لایتنر است؛ وضعیت ذخیره با برچسب متنی هم مشخص می‌شود.</p>
       ${meaningHtml(word.meaning)}
       ${contextsHtml}
       <div class="btn-row dict-sheet-actions">
@@ -944,6 +942,7 @@ export async function renderReader(container, bookId) {
   container.querySelector('#edge-prev').addEventListener('click', (e) => edgeTurn(e, 'prev'));
   container.querySelector('#edge-next').addEventListener('click', (e) => edgeTurn(e, 'next'));
   container.querySelector('#reader-toc').addEventListener('click', openToc);
+  container.querySelector('#reader-find').addEventListener('click', openSearch);
   container.querySelector('#reader-settings').addEventListener('click', openReaderSettings);
   slider.addEventListener('input', () => {
     const pct = Number(slider.value) / 100;

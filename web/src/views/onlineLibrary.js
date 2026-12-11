@@ -2,7 +2,7 @@ import { listBooks, getBookFile } from '../lib/db.js';
 import { estimateAndStoreDifficulty, cefrUserLabel } from '../lib/epubDifficulty.js';
 import { navigate } from '../lib/store.js';
 import { icon } from '../components/icons.js';
-import { emptyState, escapeHtml, toast } from '../components/ui.js';
+import { emptyState, escapeHtml, openSheet, toast } from '../components/ui.js';
 import { faDigits } from '../lib/text.js';
 import { downloadCatalogEpub, fetchCatalog, getCatalogUrl } from '../lib/catalog.js';
 
@@ -69,6 +69,67 @@ export function renderOnlineLibrary(container) {
     status.hidden = !message;
   };
 
+  function showBookDetails(book) {
+    const localBook = localBooks.find((item) => item.onlineSource?.catalogId === catalog?.catalogId && item.onlineSource?.bookId === book.id);
+    const coverUrl = getCoverUrl(catalogUrl, book.cover);
+    const cover = coverUrl
+      ? `<img class="book-detail-cover" src="${escapeHtml(coverUrl)}" alt="جلد ${escapeHtml(book.title)}" />`
+      : `<div class="book-detail-cover book-cover-fallback">${icon('book', 42)}</div>`;
+    const level = book.cefrLevel
+      ? `<span class="level-chip">${escapeHtml(book.cefrLevel)} · ${escapeHtml(cefrUserLabel(book.cefrLevel))}</span>`
+      : '';
+    const action = localBook
+      ? `<button class="btn btn-primary" data-detail-open="${localBook.id}">${icon('book', 18)} ادامهٔ خواندن</button>`
+      : `<button class="btn btn-primary" data-detail-download="${escapeHtml(book.id)}">${icon('download', 18)} افزودن به کتابخانه</button>`;
+    const sheet = openSheet({
+      title: 'جزئیات کتاب',
+      className: 'book-detail-sheet',
+      body: `
+        <div class="book-detail-hero">${cover}<div class="book-detail-heading">
+          <h2 dir="auto">${escapeHtml(book.title)}</h2><p dir="auto">${escapeHtml(book.authors.join('، '))}</p>
+          <div class="online-book-badges">${level}<span class="meta-chip">${escapeHtml(book.language.toUpperCase())} · ${formatBytes(book.size)}</span></div>
+        </div></div>
+        <div class="book-detail-action">${action}</div>
+        <nav class="book-detail-nav" role="tablist" aria-label="بخش‌های اطلاعات کتاب"><button type="button" id="detail-tab-intro" role="tab" aria-controls="detail-intro" aria-selected="true" class="active" data-detail-tab="detail-intro">معرفی</button><button type="button" id="detail-tab-specs" role="tab" aria-controls="detail-specs" aria-selected="false" data-detail-tab="detail-specs">مشخصات</button><button type="button" id="detail-tab-license" role="tab" aria-controls="detail-license" aria-selected="false" data-detail-tab="detail-license">مجوز و منبع</button></nav>
+        <section class="book-detail-section" role="tabpanel" tabindex="0" aria-labelledby="detail-tab-intro" id="detail-intro"><h3>معرفی کتاب</h3><p>${escapeHtml(book.description || 'برای این کتاب توضیحی ثبت نشده است.')}</p>
+          ${book.tags.length ? `<div class="book-detail-tags">${book.tags.map((tag) => `<span class="chip chip-muted">${escapeHtml(tag)}</span>`).join('')}</div>` : ''}
+        </section>
+        <section class="book-detail-section" role="tabpanel" tabindex="0" aria-labelledby="detail-tab-specs" id="detail-specs" hidden><h3>مشخصات</h3><dl class="book-detail-facts">
+          <div><dt>نویسنده</dt><dd dir="auto">${escapeHtml(book.authors.join('، '))}</dd></div><div><dt>زبان</dt><dd>${escapeHtml(book.language.toUpperCase())}</dd></div>
+          <div><dt>حجم فایل</dt><dd>${formatBytes(book.size)}</dd></div>${book.cefrLevel ? `<div><dt>سطح تقریبی</dt><dd>${escapeHtml(book.cefrLevel)} · ${escapeHtml(cefrUserLabel(book.cefrLevel))}</dd></div>` : ''}
+        </dl></section>
+        <section class="book-detail-section" role="tabpanel" tabindex="0" aria-labelledby="detail-tab-license" id="detail-license" hidden><h3>مجوز و منبع</h3><p>${escapeHtml(book.license.attribution)}</p>
+          <div class="online-book-meta"><a href="${escapeHtml(book.sourceUrl)}" target="_blank" rel="noopener noreferrer">صفحهٔ منبع کتاب</a><a href="${escapeHtml(book.license.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(book.license.name)}</a></div>
+        </section>`,
+    });
+    sheet.body.addEventListener('click', (event) => {
+      const sectionButton = event.target.closest('[data-detail-tab]');
+      if (sectionButton) {
+        sheet.body.querySelectorAll('[data-detail-tab]').forEach((tab) => {
+          const active = tab === sectionButton;
+          tab.classList.toggle('active', active);
+          tab.setAttribute('aria-selected', String(active));
+        });
+        sheet.body.querySelectorAll('.book-detail-section').forEach((panel) => {
+          panel.hidden = panel.id !== sectionButton.dataset.detailTab;
+        });
+        return;
+      }
+      const openButton = event.target.closest('[data-detail-open]');
+      if (openButton) {
+        const id = Number(openButton.dataset.detailOpen);
+        sheet.close();
+        navigate(`#/reader/${id}`);
+        return;
+      }
+      const downloadButton = event.target.closest('[data-detail-download]');
+      if (downloadButton) {
+        sheet.close();
+        grid.querySelector(`[data-download-book="${CSS.escape(book.id)}"]`)?.click();
+      }
+    });
+  }
+
   function renderCards() {
     if (disposed) return;
     const query = searchInput.value.trim().toLocaleLowerCase();
@@ -104,19 +165,7 @@ export function renderOnlineLibrary(container) {
               ${level}
               <span class="meta-chip">${escapeHtml(book.language.toUpperCase())} · ${formatBytes(book.size)}</span>
             </div>
-            <details class="online-book-description">
-              <summary>خلاصهٔ کتاب</summary>
-              <p>${escapeHtml(book.description || 'توضیحی برای این کتاب ثبت نشده است.')}</p>
-            </details>
-            <details class="online-book-license">
-              <summary>مجوز و منبع</summary>
-              <p class="online-book-attribution">${escapeHtml(book.license.attribution)}</p>
-              <div class="online-book-meta">
-                <a href="${escapeHtml(book.sourceUrl)}" target="_blank" rel="noopener noreferrer">منبع کتاب</a>
-                <a href="${escapeHtml(book.license.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(book.license.name)}</a>
-              </div>
-            </details>
-            <div class="online-book-actions">${action}</div>
+            <div class="online-book-actions">${action}<button class="btn btn-ghost btn-small" data-view-book="${escapeHtml(book.id)}">جزئیات</button></div>
           </div>
         </article>`;
     }).join('');
@@ -164,6 +213,12 @@ export function renderOnlineLibrary(container) {
     const openButton = event.target.closest('[data-open-book]');
     if (openButton) {
       navigate(`#/reader/${Number(openButton.dataset.openBook)}`);
+      return;
+    }
+    const detailButton = event.target.closest('[data-view-book]');
+    if (detailButton) {
+      const book = entries.find((item) => item.id === detailButton.dataset.viewBook);
+      if (book) showBookDetails(book);
       return;
     }
     const downloadButton = event.target.closest('[data-download-book]');

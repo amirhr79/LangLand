@@ -76,9 +76,8 @@ async function tapWord(word, { regex = false, clearSelection = true } = {}) {
 
 try {
   await page.goto(BASE, { waitUntil: 'networkidle', timeout: 60000 });
-  await page.waitForSelector('.app-header', { timeout: 15000 });
-  await page.waitForSelector('.dict-badge.ready', { timeout: 90000 });
-  check('app shell + offline dictionary ready', true);
+  await page.waitForSelector('#view.app-view', { timeout: 15000 });
+  check('app shell + primary navigation', await page.locator('.bottom-nav .nav-btn').count() === 4);
   check('skip-to-content link exists for keyboards', await page.locator('#skip-link').count() === 1);
   check('empty state offers one primary add action', await page.locator('.empty-hero #import-btn').count() === 1 && await page.locator('.empty-hero #online-library-btn').count() === 1);
   await page.screenshot({ path: `${OUT}01-library.png` });
@@ -455,8 +454,7 @@ try {
   // offline reload via service worker
   await context.setOffline(true);
   await page.reload({ waitUntil: 'load', timeout: 30000 });
-  await page.waitForSelector('.app-header', { state: 'attached', timeout: 20000 });
-  await page.waitForSelector('.dict-badge.ready', { state: 'attached', timeout: 60000 });
+  await page.waitForSelector('.bottom-nav .nav-btn[data-route="library"]', { state: 'attached', timeout: 20000 });
   await gotoHash('#/dictionary', '#dict-input');
   await page.fill('#dict-input', 'curious');
   await page.waitForSelector('.entry-card', { timeout: 20000 });

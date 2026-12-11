@@ -12,9 +12,8 @@ import { renderDictionary } from './views/dictionary.js';
 import { renderSettings } from './views/settings.js';
 import { icon } from './components/icons.js';
 import { toast, escapeHtml } from './components/ui.js';
-import { faDigits } from './lib/text.js';
 import dictionaryUrl from '../../assets/dictionary.ll.gz?url';
-import iconUrl from '../../assets/icon.png?url';
+import appIconUrl from '../../assets/icon.png?url';
 
 const app = document.getElementById('app');
 let currentCleanup = null;
@@ -30,35 +29,44 @@ function renderShell() {
   app.innerHTML = `
     <button class="skip-link" id="skip-link">رفتن به محتوای اصلی</button>
     <header class="app-header">
-      <div class="brand"><img src="${iconUrl}" alt="" class="brand-icon" /><div><b>زبان‌لند</b><span class="brand-sub">یادگیری انگلیسی با کتاب</span></div></div>
-      <span class="dict-badge loading" id="dict-badge" role="status">${icon('refresh', 14)} <span>در حال آماده‌سازی دیکشنری…</span></span>
+      <div class="app-brand-group">
+        <a class="app-brand" href="#/library" aria-label="زبان‌لند، رفتن به کتابخانه">
+          <img src="${appIconUrl}" alt="" />
+          <span>زبان‌لند</span>
+        </a>
+        <button type="button" class="icon-btn header-back" id="header-back" aria-label="بازگشت" title="بازگشت">${icon('back', 21)}</button>
+      </div>
+      <div class="app-header-actions">
+        <button type="button" class="icon-btn" id="header-search" aria-label="جست‌وجوی کتاب‌ها" title="جست‌وجوی کتاب‌ها">${icon('search', 21)}</button>
+      </div>
     </header>
     <main id="view" class="app-view" tabindex="-1"></main>
     <nav class="bottom-nav" aria-label="ناوبری اصلی">
       ${NAV.map((n) => `<button class="nav-btn" data-route="${n.route}">${icon(n.icon, 22)}<span>${n.label}</span></button>`).join('')}
     </nav>`;
   app.querySelectorAll('.nav-btn').forEach((btn) => btn.addEventListener('click', () => navigate(`#/${btn.dataset.route}`)));
+  app.querySelector('#header-back').addEventListener('click', () => {
+    if (routeHistory.length > 1) {
+      routeHistory.pop();
+      navigate(routeHistory[routeHistory.length - 1]);
+    } else if (window.location.hash !== '#/library') {
+      routeHistory[0] = '#/library';
+      navigate('#/library');
+    }
+  });
+  app.querySelector('#header-search').addEventListener('click', () => {
+    if ((window.location.hash || '#/library').startsWith('#/online')) {
+      app.querySelector('#view #online-search-input')?.focus({ preventScroll: true });
+      return;
+    }
+    focusOnlineSearch = true;
+    navigate('#/online');
+  });
   document.getElementById('skip-link').addEventListener('click', () => {
     const view = document.getElementById('view');
     view?.focus();
     view?.scrollTo?.({ top: 0 });
   });
-}
-
-function updateDictBadge(state = 'ready') {
-  const badge = document.getElementById('dict-badge');
-  if (!badge) return;
-  badge.classList.remove('loading', 'ready', 'error');
-  if (state === 'loading') {
-    badge.classList.add('loading');
-    badge.innerHTML = `${icon('refresh', 14)} <span>در حال آماده‌سازی دیکشنری…</span>`;
-  } else if (state === 'error') {
-    badge.classList.add('error');
-    badge.innerHTML = `${icon('info', 14)} <span>خطا در آماده‌سازی دیکشنری</span>`;
-  } else {
-    badge.classList.add('ready');
-    badge.innerHTML = `${icon('check', 14)} <span>${faDigits(store.dictCount.toLocaleString('en-US'))} مدخل آماده</span>`;
-  }
 }
 
 function setActiveNav(route) {
@@ -68,9 +76,13 @@ function setActiveNav(route) {
     if (active) btn.setAttribute('aria-current', 'page');
     else btn.removeAttribute('aria-current');
   });
+  const backButton = app.querySelector('#header-back');
+  if (backButton) backButton.hidden = routeHistory.length <= 1 && (window.location.hash || '#/library') === '#/library';
 }
 
 let routeGen = 0;
+const routeHistory = [];
+let focusOnlineSearch = false;
 
 async function route() {
   // هر ناوبری یک شمارهٔ نسل و یک ظرف جدا دارد؛ اگر کاربر پیش از پایان بارگذاری
@@ -78,6 +90,10 @@ async function route() {
   // پاک‌سازی‌اش (مثلاً بستن کتاب‌خوان) بلافاصله اجرا می‌شود.
   const gen = ++routeGen;
   const hash = window.location.hash || '#/library';
+  if (routeHistory[routeHistory.length - 1] !== hash) {
+    if (routeHistory.length > 1 && routeHistory[routeHistory.length - 2] === hash) routeHistory.pop();
+    else routeHistory.push(hash);
+  }
   const parts = hash.replace(/^#\//, '').split('/');
   const name = parts[0] || 'library';
   const param = parts[1];
@@ -89,7 +105,6 @@ async function route() {
   try { previousCleanup?.(); } catch (err) { console.error(err); }
   const fullscreen = name === 'reader' || name === 'review';
   app.classList.toggle('fullscreen', fullscreen);
-  app.classList.toggle('catalog-theme', name === 'library' || name === 'online');
   setActiveNav(name === 'online' ? 'library' : name);
   const mount = document.createElement('div');
   mount.className = 'view-mount';
@@ -117,6 +132,10 @@ async function route() {
     return;
   }
   currentCleanup = typeof cleanup === 'function' ? cleanup : null;
+  if (name === 'online' && focusOnlineSearch) {
+    focusOnlineSearch = false;
+    document.querySelector('#online-search-input')?.focus({ preventScroll: true });
+  }
 }
 
 async function boot() {
@@ -136,11 +155,9 @@ async function boot() {
       const { count, idiomCount } = await dictionaryCount();
       store.dictCount = count;
       store.dictIdiomCount = idiomCount;
-      updateDictBadge('ready');
     })
     .catch((err) => {
       console.error(err);
-      updateDictBadge('error');
       toast('خطا در آماده‌سازی دیکشنری', 'error');
     });
 }
