@@ -52,6 +52,17 @@ export async function renderSettings(container) {
       <div class="page-head"><div><h1>تنظیمات</h1><p class="muted">شخصی‌سازی کتاب‌خوان، مرور و پشتیبان‌گیری</p></div></div>
 
       <section class="settings-card">
+        <h3>${icon('settings', 18)} ظاهر برنامه</h3>
+        <label>تم برنامه
+          <select id="set-app-theme">
+            <option value="dark" ${s.appTheme === 'dark' ? 'selected' : ''}>تیره</option>
+            <option value="light" ${s.appTheme === 'light' ? 'selected' : ''}>روشن</option>
+          </select>
+        </label>
+        <p class="muted small">این انتخاب در همهٔ بخش‌های برنامه اعمال و روی همین دستگاه ذخیره می‌شود.</p>
+      </section>
+
+      <section class="settings-card">
         <h3>${icon('book', 18)} کتاب‌خوان</h3>
         <label class="range-label">اندازهٔ قلم: <b id="font-val">${faDigits(s.readerFontSize)}</b>
           <input type="range" id="set-font" min="14" max="28" step="1" value="${s.readerFontSize}" />
@@ -177,6 +188,7 @@ export async function renderSettings(container) {
   bindRange('#set-lineheight', 'readerLineHeight', '#lineheight-val', (v) => faDigits(Number(v).toFixed(2)));
   bindRange('#set-retention', 'desiredRetention', '#retention-val', (v) => faDigits(Math.round(v * 100)) + '٪');
   bindRange('#set-rate', 'speechRate', '#rate-val', (v) => faDigits(Number(v).toFixed(2)));
+  container.querySelector('#set-app-theme').addEventListener('change', (e) => updateSetting('appTheme', e.target.value));
   container.querySelector('#set-theme').addEventListener('change', (e) => updateSetting('readerTheme', e.target.value));
   container.querySelector('#set-flow').addEventListener('change', (e) => updateSetting('readerFlow', e.target.value));
   container.querySelector('#set-target-cefr').addEventListener('change', (e) => updateSetting('targetCefrLevel', e.target.value));

@@ -10,8 +10,14 @@ export const store = {
   installPrompt: null,
 };
 
+function applyAppTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#f4f6f8' : '#15181d');
+}
+
 export async function initStore() {
   store.settings = await loadSettings();
+  applyAppTheme(store.settings.appTheme);
   configure(store.settings.desiredRetention);
   configureTts(store.settings);
 }
@@ -19,6 +25,7 @@ export async function initStore() {
 export async function updateSetting(key, value) {
   await setSetting(key, value);
   store.settings[key] = value;
+  if (key === 'appTheme') applyAppTheme(value);
   if (key === 'desiredRetention') configure(value);
   if (key === 'ttsEnabled' || key === 'speechRate') configureTts(store.settings);
 }
