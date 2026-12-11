@@ -165,6 +165,18 @@ export function renderOnlineLibrary(container) {
               ${level}
               <span class="meta-chip">${escapeHtml(book.language.toUpperCase())} · ${formatBytes(book.size)}</span>
             </div>
+            <details class="online-book-description">
+              <summary>خلاصهٔ کتاب</summary>
+              <p>${escapeHtml(book.description || 'توضیحی برای این کتاب ثبت نشده است.')}</p>
+            </details>
+            <details class="online-book-license">
+              <summary>مجوز و منبع</summary>
+              <p class="online-book-attribution">${escapeHtml(book.license.attribution)}</p>
+              <div class="online-book-meta">
+                <a href="${escapeHtml(book.sourceUrl)}" target="_blank" rel="noopener noreferrer">منبع کتاب</a>
+                <a href="${escapeHtml(book.license.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(book.license.name)}</a>
+              </div>
+            </details>
             <div class="online-book-actions">${action}<button class="btn btn-ghost btn-small" data-view-book="${escapeHtml(book.id)}">جزئیات</button></div>
           </div>
         </article>`;
