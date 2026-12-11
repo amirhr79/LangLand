@@ -89,6 +89,7 @@ async function route() {
   try { previousCleanup?.(); } catch (err) { console.error(err); }
   const fullscreen = name === 'reader' || name === 'review';
   app.classList.toggle('fullscreen', fullscreen);
+  app.classList.toggle('catalog-theme', name === 'library' || name === 'online');
   setActiveNav(name === 'online' ? 'library' : name);
   const mount = document.createElement('div');
   mount.className = 'view-mount';

@@ -89,7 +89,7 @@ export function renderOnlineLibrary(container) {
         ? `<img class="book-cover online-book-cover" src="${escapeHtml(coverUrl)}" alt="جلد ${escapeHtml(book.title)}" loading="lazy" referrerpolicy="no-referrer" />`
         : `<div class="book-cover book-cover-fallback online-book-cover">${icon('book', 36)}</div>`;
       const level = book.cefrLevel
-        ? `<span class="level-chip" title="سطح تقریبی بر پایهٔ استاندارد CEFR: ${escapeHtml(book.cefrLevel)}">سطح: ${escapeHtml(cefrUserLabel(book.cefrLevel))}</span>`
+        ? `<span class="level-chip" title="سطح تقریبی بر پایهٔ استاندارد CEFR">${escapeHtml(book.cefrLevel)} · ${escapeHtml(cefrUserLabel(book.cefrLevel))}</span>`
         : '';
       const action = localBook
         ? `<button class="btn btn-primary btn-small" data-open-book="${localBook.id}">${icon('book', 16)} خواندن</button>`
@@ -104,7 +104,10 @@ export function renderOnlineLibrary(container) {
               ${level}
               <span class="meta-chip">${escapeHtml(book.language.toUpperCase())} · ${formatBytes(book.size)}</span>
             </div>
-            <p class="online-book-description">${escapeHtml(book.description || 'توضیحی برای این کتاب ثبت نشده است.')}</p>
+            <details class="online-book-description">
+              <summary>خلاصهٔ کتاب</summary>
+              <p>${escapeHtml(book.description || 'توضیحی برای این کتاب ثبت نشده است.')}</p>
+            </details>
             <details class="online-book-license">
               <summary>مجوز و منبع</summary>
               <p class="online-book-attribution">${escapeHtml(book.license.attribution)}</p>
