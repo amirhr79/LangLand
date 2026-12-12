@@ -1,0 +1,28 @@
+{
+  "protocol": "langland-book",
+  "version": 1,
+  "id": "frankenstein",
+  "title": "Frankenstein; or, The Modern Prometheus",
+  "authors": [
+    "Mary Wollstonecraft Shelley"
+  ],
+  "language": "en",
+  "description": "رمان گوتیک مری شلی دربارهٔ ویکتور فرانکنشتاین و پیامدهای آفرینش موجودی زنده.",
+  "content": {
+    "format": "epub",
+    "path": "book.epub",
+    "size": 356351,
+    "sha256": "2719565ac885c335df88f220b03a9c45b95dc4225193a8dc649f6493550c4332"
+  },
+  "license": {
+    "id": "Project-Gutenberg-License",
+    "name": "Project Gutenberg License — public-domain original work",
+    "url": "https://www.gutenberg.org/policy/license.html",
+    "attribution": "Original work by Mary Wollstonecraft Shelley (d. 1851); Project Gutenberg eBook #84. The original work is public domain in the Netherlands; the Project Gutenberg notice in this EPUB is retained."
+  },
+  "sourceUrl": "https://www.gutenberg.org/ebooks/84",
+  "cover": {
+    "path": "cover.jpg",
+    "sha256": "65e847997277562611f3389262795705e5468f3968676100b51a476e196ec58d"
+  }
+}
