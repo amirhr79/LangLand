@@ -182,6 +182,33 @@ h1, h2, h3 { margin: 0; line-height: 1.35; }
 .page-head h1 { font-size: var(--fs-xl); margin-bottom: var(--s1); }
 .page-head p { margin: 0; font-size: var(--fs-sm); }
 
+.account-page { max-width: 680px; }
+.account-card {
+  padding: clamp(20px, 5vw, 34px); background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--r-xl); box-shadow: var(--shadow-sm);
+}
+.account-setup-card, .account-login-card { max-width: 520px; margin: 5vh auto 0; }
+.account-symbol {
+  width: 50px; height: 50px; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 16px; color: var(--primary-deep); background: var(--primary-soft); margin-bottom: 16px;
+}
+.account-card h2 { font-size: var(--fs-lg); margin-bottom: 8px; }
+.account-card p { margin: 8px 0 18px; }
+.account-login-form { display: grid; gap: 10px; margin: 22px 0 14px; }
+.account-login-form label { font-weight: 700; }
+.account-login-form input { width: 100%; min-height: 48px; padding: 10px 13px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); }
+.account-login-form .btn { min-height: 48px; margin-top: 4px; }
+.account-status { min-height: 1.5em; margin: 0 !important; color: var(--primary-deep); }
+.account-profile-heading { display: flex; align-items: center; gap: 14px; }
+.account-profile-heading .account-symbol { margin: 0; flex: 0 0 50px; }
+.account-profile-heading p { margin: 2px 0 0; }
+.account-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 22px 0; margin: 22px 0; border-block: 1px solid var(--border); text-align: center; }
+.account-stats div { display: grid; gap: 4px; }
+.account-stats b { font-size: var(--fs-xl); color: var(--primary-deep); }
+.account-stats span { color: var(--muted); font-size: var(--fs-sm); }
+.account-sync-status { padding: 12px 14px; background: var(--surface-raised); border-radius: var(--r-md); color: var(--muted); font-size: var(--fs-sm); }
+.account-actions { margin: 18px 0; }
+
 /* ============================================================ buttons & chips */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
@@ -236,8 +263,8 @@ h1, h2, h3 { margin: 0; line-height: 1.35; }
 .book-cover-fallback { display: flex; align-items: center; justify-content: center; color: var(--primary); }
 .book-info { padding: var(--s3); flex: 1; }
 .book-title { color: var(--ink); font-size: var(--fs-base); font-weight: 700; margin-bottom: 3px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.book-open-btn { all: unset; display: block; cursor: pointer; font: inherit; color: inherit; text-align: start; }
-.book-open-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: var(--r-sm); }
+.book-title .book-open-btn { all: unset; display: block; cursor: pointer; font: inherit; color: inherit; text-align: start; }
+.book-title .book-open-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: var(--r-sm); }
 .book-author {
   font-size: var(--fs-xs); color: var(--muted); margin: 0 0 var(--s3);
   display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
@@ -850,6 +877,42 @@ body:has(#app.fullscreen) #toast-root { bottom: 24px; }
 }
 .book-word-count { color: var(--muted); font-size: var(--fs-xs); margin: 2px 0 6px; }
 
+/* compact bookshelf cards and the persistent resume strip */
+.book-card { overflow: visible; isolation: isolate; }
+.book-card:has(.book-menu[open]) { z-index: 8; }
+.book-cover-open { display: block; width: 100%; padding: 0; border: 0; background: transparent; overflow: hidden; border-radius: var(--r-lg) var(--r-lg) 0 0; line-height: 0; }
+.book-cover-open .book-cover { width: 100%; height: auto; aspect-ratio: 2 / 3; object-fit: cover; }
+.book-cover-level { display: flex; align-items: center; justify-content: center; min-height: 25px; padding: 2px 6px; gap: 4px; background: var(--surface-raised); border-top: 1px solid var(--border); text-align: center; }
+.book-cover-level .difficulty-badge { min-height: 21px; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 11px; line-height: 1.35; color: var(--primary-deep); }
+.book-cover-level .book-difficulty { font-size: 11px; }
+.book-cover-level .cefr-level-hint { display: none; }
+.book-info { min-width: 0; padding: 7px 9px 5px; }
+.book-progress-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.book-progress-row .book-progress { flex: 1; }
+.book-progress-row .book-progress-label { min-width: 34px; text-align: end; font-size: var(--fs-xs); color: var(--ink); }
+.book-card-tools { display: flex; align-items: center; justify-content: space-between; min-height: 42px; }
+.book-cloud-state { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; color: var(--muted); }
+.book-cloud-state.is-downloaded { color: var(--primary-deep); }
+.book-menu { position: relative; }
+.book-menu-trigger { list-style: none; color: var(--muted); }
+.book-menu-trigger .icon { transform: rotate(90deg); }
+.book-menu-trigger::-webkit-details-marker { display: none; }
+.book-menu-panel { position: absolute; z-index: 12; inset-inline-start: 0; inset-inline-end: auto; bottom: calc(100% + 5px); width: min(220px, calc(100vw - 24px)); padding: 7px; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-lg); }
+.book-card:nth-child(even) .book-menu-panel { inset-inline-start: auto; inset-inline-end: 0; }
+.book-menu-panel button { display: block; width: 100%; min-height: 42px; padding: 8px 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); text-align: start; font: inherit; font-size: var(--fs-sm); }
+.book-menu-panel button:hover, .book-menu-panel button:focus-visible { background: var(--surface-raised); }
+.book-menu-panel button.is-danger { color: var(--red); }
+.book-menu-book { display: grid; gap: 2px; padding: 8px 10px 10px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.book-menu-book b, .book-menu-book span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.book-menu-book b { font-size: var(--fs-sm); color: var(--ink); }
+.book-menu-book span { color: var(--muted); font-size: var(--fs-xs); }
+.continue-dock { margin-bottom: var(--s4); }
+.continue-progress-row { display: flex; align-items: center; gap: 8px; }
+.continue-progress-row .book-progress { flex: 1; }
+.continue-btn { color: var(--primary-deep); background: var(--primary-soft); }
+.continue-btn:hover { background: var(--surface-raised); }
+.progress-card { margin-top: var(--s4); }
+
 /* ============================================================ چیدمان کتابخانه روی گوشی */
 @media (max-width: 560px) {
   #app .app-view { background: var(--bg); }
@@ -872,19 +935,6 @@ body:has(#app.fullscreen) #toast-root { bottom: 24px; }
   #app .progress-stat { background: var(--surface-raised); }
   #app .book-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
   #app .book-card { min-width: 0; border-radius: 12px; }
-  #app .book-card .book-cover { width: 100%; height: auto; flex: initial; aspect-ratio: 2 / 3; object-fit: cover; }
-  #app .book-card .book-info { min-width: 0; padding: 9px; display: flex; flex-direction: column; gap: 3px; }
-  #app .book-card .book-title { font-size: 15px; line-height: 1.5; margin: 0; min-height: 3em; }
-  #app .book-card .book-author { font-size: 12px; margin: 0 0 3px; }
-  #app .book-card .book-word-count { margin: 0 0 2px; font-size: 12px; }
-  #app .book-card .book-cefr-summary { min-width: 0; margin: 0 0 4px; }
-  #app .book-card .difficulty-badge { min-height: 36px; width: 100%; justify-content: center; border-radius: 9px; padding: 4px 6px; font-size: 11px; }
-  #app .book-card .book-foot { flex-direction: column; align-items: stretch; gap: 2px; }
-  #app .book-card .book-progress-label { font-size: 12px; }
-  #app .book-card .book-actions { justify-content: flex-start; gap: 2px; }
-  #app .book-card .book-actions .icon-btn { width: 40px; height: 40px; }
-  #app .book-card .book-level-btn { color: var(--primary-deep); }
-  #app .book-card .book-delete-btn { color: var(--muted); }
   #app .online-library-head { align-items: flex-start; }
   #app .online-library-title { align-items: flex-start; }
   #app .online-library-title h1 { font-size: 1.3rem; }
@@ -915,14 +965,69 @@ body:has(#app.fullscreen) #toast-root { bottom: 24px; }
   .library-page > .page-head { order: 0; }
   .library-page > .empty-hero { order: 1; }
   .library-page > .home-row { order: 2; }
-  .library-page > #quick-start { order: 3; }
-  .library-page > .chips { order: 4; }
+  .library-page > .continue-dock { order: 3; }
+  .library-page > #quick-start { order: 4; }
+  .library-page > .chips { order: 5; }
   .library-page > .book-grid,
-  .library-page > .empty-filter { order: 5; }
-  .library-page > .progress-card { order: 6; }
-  .library-page > .estimate-help { order: 7; }
-  .library-page > .drop-zone { order: 8; }
-  .library-page > .import-error { order: 9; }
+  .library-page > .empty-filter { order: 6; }
+  .library-page > .progress-card { order: 7; }
+  .library-page > .estimate-help { order: 8; }
+  .library-page > .drop-zone { order: 9; }
+  .library-page > .import-error { order: 10; }
   .review-due-card { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--s2); }
   .review-due-text p { display: none; }
 }
+
+@media (max-width: 560px) {
+  .library-page:has(.continue-dock) { padding-bottom: 112px !important; }
+  .continue-dock { position: fixed; z-index: 9; inset-inline: 12px; bottom: calc(var(--nav-h) + 8px); max-width: 836px; margin: 0 auto; pointer-events: none; }
+  .continue-card { min-height: 62px; gap: 9px; padding: 7px 9px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-md); pointer-events: auto; }
+  .continue-cover { width: 32px; height: 48px; border-radius: 5px; }
+  .continue-progress-row .book-progress { height: 4px; }
+  .continue-progress-row .book-progress-label { font-size: 11px; }
+  .continue-btn { width: 42px; height: 42px; }
+  .progress-card { margin-top: var(--s4); }
+  .online-library-head { align-items: center !important; }
+  .online-library-actions { width: 100%; }
+  .online-library-actions .btn { flex: 1; }
+}
+
+/* Bookstore cards open a dedicated book page and keep the shelf focused on covers. */
+.online-book-card { padding: 0; color: var(--ink); text-align: start; font: inherit; cursor: pointer; appearance: none; }
+.online-book-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+.online-book-card:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.online-book-info { padding: 10px 12px 13px; }
+.book-detail-page { padding-bottom: calc(var(--nav-h) + 96px); }
+.book-detail-action { position: fixed; inset-inline: 0; bottom: var(--nav-h); z-index: 11; width: min(calc(100% - 28px), 820px); margin-inline: auto; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--card); border: 1px solid var(--border); border-bottom: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; box-shadow: var(--shadow-md); }
+
+@media (max-width: 560px) {
+  .library-page:has(.continue-dock) { padding-bottom: calc(var(--nav-h) + 68px) !important; }
+  .continue-dock { position: fixed; z-index: 11; inset-inline: 0; bottom: var(--nav-h); width: 100%; max-width: none; margin: 0; pointer-events: none; }
+  #app .continue-card { box-sizing: border-box; display: flex; flex-wrap: nowrap; align-items: center; width: 100%; height: 54px; min-height: 54px; max-height: 54px; gap: 8px; padding: 5px 12px; background: var(--card); border: 0; border-top: 1px solid var(--border); border-radius: 0; box-shadow: none; pointer-events: auto; }
+  #app .continue-card .continue-cover { display: block; box-sizing: border-box; flex: 0 0 28px; width: 28px; min-width: 28px; max-width: 28px; height: 40px; min-height: 40px; max-height: 40px; border-radius: 3px; object-fit: cover; }
+  #app .continue-body { display: flex; flex: 1 1 auto; flex-direction: row; align-items: center; gap: 8px; min-width: 0; height: 100%; }
+  #app .continue-book-copy { display: flex; flex: 0 1 36%; min-width: 0; flex-direction: column; line-height: 1.25; }
+  #app .continue-book-copy b, #app .continue-book-copy span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #app .continue-book-copy b { font-size: 10px; font-weight: 700; }
+  #app .continue-book-copy span { color: var(--muted); font-size: 9px; }
+  #app .continue-progress-row { display: flex; flex: 1 1 auto; align-items: center; gap: 5px; min-width: 0; }
+  #app .continue-progress-row .book-progress { flex: 1 1 auto; height: 3px; min-width: 0; }
+  #app .continue-progress-row .book-progress-label { flex: 0 0 auto; min-width: auto; margin: 0; font-size: 10px; }
+  #app .continue-card .continue-btn { box-sizing: border-box; flex: 0 0 40px; width: 40px; min-width: 40px; height: 40px; min-height: 40px; max-height: 40px; padding: 0; }
+  .book-cover-level { background: color-mix(in srgb, var(--surface-raised) 48%, transparent); backdrop-filter: blur(3px); border-top-color: color-mix(in srgb, var(--border) 65%, transparent); }
+  .book-info { padding: 4px 7px 7px; }
+  .book-card-tools, .book-progress-row { width: 62%; margin-inline: auto; }
+  .book-card-tools { min-height: 34px; }
+  .book-cloud-state { width: 30px; height: 30px; }
+  .book-progress-row { gap: 5px; }
+  .book-progress-row .book-progress-label { min-width: 25px; }
+  .book-detail-hero { grid-template-columns: minmax(112px, 39%) minmax(0, 1fr); gap: 14px; padding: 14px 0 18px; }
+  .book-detail-action { padding: 9px 10px calc(9px + env(safe-area-inset-bottom)); }
+  .online-book-info { padding: 9px 10px 11px; }
+  .online-book-info .book-title { min-height: 3em; }
+  .online-book-info .book-author { margin: 2px 0 0; }
+  .progress-card { margin-top: var(--s4); }
+}
+
+.book-cover-wrap { position: relative; }
+.book-cover-level { position: absolute; inset-inline: 0; bottom: 0; min-height: 25px; background: color-mix(in srgb, var(--surface-raised) 48%, transparent); backdrop-filter: blur(3px); border-top-color: color-mix(in srgb, var(--border) 65%, transparent); }

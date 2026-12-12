@@ -19,7 +19,8 @@ const app = document.getElementById('app');
 let currentCleanup = null;
 
 const NAV = [
-  { route: 'library', label: 'کتابخانه', icon: 'library' },
+  { route: 'online', label: 'فروشگاه', icon: 'store' },
+  { route: 'library', label: 'کتاب‌های من', icon: 'library' },
   { route: 'leitner', label: 'لایتنر', icon: 'cards' },
   { route: 'dictionary', label: 'دیکشنری', icon: 'dictionary' },
   { route: 'settings', label: 'تنظیمات', icon: 'settings' },
@@ -30,11 +31,11 @@ function renderShell() {
     <button class="skip-link" id="skip-link">رفتن به محتوای اصلی</button>
     <header class="app-header">
       <div class="app-brand-group">
+        <button type="button" class="icon-btn header-back" id="header-back" aria-label="بازگشت" title="بازگشت">${icon('back', 21)}</button>
         <a class="app-brand" href="#/library" aria-label="زبان‌لند، رفتن به کتابخانه">
           <img src="${appIconUrl}" alt="" />
           <span>زبان‌لند</span>
         </a>
-        <button type="button" class="icon-btn header-back" id="header-back" aria-label="بازگشت" title="بازگشت">${icon('back', 21)}</button>
       </div>
       <div class="app-header-actions">
         <button type="button" class="icon-btn" id="header-search" aria-label="جست‌وجوی کتاب‌ها" title="جست‌وجوی کتاب‌ها">${icon('search', 21)}</button>
@@ -77,7 +78,8 @@ function setActiveNav(route) {
     else btn.removeAttribute('aria-current');
   });
   const backButton = app.querySelector('#header-back');
-  if (backButton) backButton.hidden = routeHistory.length <= 1 && (window.location.hash || '#/library') === '#/library';
+  const hasOnlineBook = route === 'online' && Boolean((window.location.hash || '').split('/')[2]);
+  if (backButton) backButton.hidden = !hasOnlineBook;
 }
 
 let routeGen = 0;
@@ -106,7 +108,7 @@ async function route() {
   const fullscreen = name === 'reader' || name === 'review';
   app.classList.toggle('fullscreen', fullscreen);
   app.classList.toggle('catalog-theme', name === 'library' || name === 'online');
-  setActiveNav(name === 'online' ? 'library' : name);
+  setActiveNav(name);
   const mount = document.createElement('div');
   mount.className = 'view-mount';
   view.replaceChildren(mount);
@@ -115,7 +117,7 @@ async function route() {
   let cleanup = null;
   try {
     if (name === 'reader') cleanup = await renderReader(mount, Number(param));
-    else if (name === 'online') cleanup = renderOnlineLibrary(mount);
+    else if (name === 'online') cleanup = renderOnlineLibrary(mount, param || '');
     else if (name === 'review') cleanup = await renderReview(mount);
     else if (name === 'leitner') cleanup = await renderLeitner(mount);
     else if (name === 'dictionary') cleanup = await renderDictionary(mount);
