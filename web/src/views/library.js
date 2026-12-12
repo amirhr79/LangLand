@@ -31,23 +31,17 @@ function progressHtml(p) {
 
 function continueHtml(book, coverUrl) {
   const pct = Math.round((book.progress || 0) * 100);
-  const started = !!book.lastReadAt;
-  const where = book.lastChapter
-    ? escapeHtml(book.lastChapter)
-    : started ? 'آخرین صفحهٔ خوانده‌شده' : 'هنوز شروع نکرده‌اید';
+  const chapter = book.lastChapter?.trim() || 'ادامهٔ آخرین بخش';
   return `
-    <section class="continue-card" aria-label="ادامهٔ مطالعه">
+    <section class="continue-card" aria-label="ادامهٔ مطالعهٔ ${escapeHtml(book.title)}">
       ${coverUrl
         ? `<img class="continue-cover" src="${coverUrl}" alt="" />`
         : `<div class="continue-cover book-cover-fallback">${icon('book', 28)}</div>`}
       <div class="continue-body">
-        <span class="continue-label">${icon('book', 14)} ${started ? 'ادامهٔ مطالعه' : 'مطالعه را شروع کنید'}</span>
-        <h2 class="continue-title" dir="auto">${escapeHtml(book.title)}</h2>
-        <p class="muted small">${where}</p>
-        <div class="book-progress"><div class="book-progress-bar" style="width:${pct}%"></div></div>
-        <span class="book-progress-label">${faDigits(pct)}٪ خوانده شده</span>
+        <div class="continue-book-copy"><b dir="auto">${escapeHtml(book.title)}</b><span dir="auto">${escapeHtml(chapter)}</span></div>
+        <div class="continue-progress-row"><div class="book-progress"><div class="book-progress-bar" style="width:${pct}%"></div></div><span class="book-progress-label">${faDigits(pct)}٪</span></div>
       </div>
-      <button class="btn btn-primary" id="continue-btn">${icon('play', 18)} ${started ? 'ادامه' : 'شروع'}</button>
+      <button class="icon-btn continue-btn" id="continue-btn" aria-label="ادامهٔ مطالعهٔ ${escapeHtml(book.title)}" title="ادامهٔ مطالعه">${icon('play', 19)}</button>
     </section>`;
 }
 
@@ -144,30 +138,38 @@ export async function renderLibrary(container) {
       const estimate = book.readingLevelEstimate;
       const recommendation = estimate?.recommendation;
       const friendly = cefrFriendlyLabel(recommendation);
-      const automaticBadge = `سطح: ${friendly || 'کتاب'}`;
+      const automaticBadge = friendly || 'سطح کتاب';
       const compare = recommendation && choice === 'auto' ? compareCefrLevel(recommendation, store.settings.targetCefrLevel) : null;
       const levelMarkup = choice === 'hidden' ? '' : choice === 'manual'
-        ? (manualLevel ? `<button type="button" class="difficulty-badge difficulty-manual" data-level-details="${book.id}" aria-label="سطح انتخابی شما ${cefrUserLabel(manualLevel)} (${manualLevel})؛ نمایش جزئیات تخمین">سطح انتخابی: ${cefrUserLabel(manualLevel)} (${manualLevel})</button>` : '<span class="book-difficulty muted">سطح دستی هنوز انتخاب نشده است.</span>')
+        ? (manualLevel ? `<button type="button" class="difficulty-badge difficulty-manual" data-level-details="${book.id}" aria-label="سطح انتخابی شما ${cefrUserLabel(manualLevel)} (${manualLevel})؛ نمایش جزئیات تخمین">${cefrUserLabel(manualLevel)} (${manualLevel})</button>` : '<span class="book-difficulty muted">سطح انتخاب نشده</span>')
         : recommendation ? `<button type="button" class="difficulty-badge difficulty-estimate" data-level-details="${book.id}" aria-label="جزئیات ${escapeHtml(automaticBadge)} برای خواندن">${escapeHtml(automaticBadge)}</button>`
-          : book.cefrEstimateStatus === 'insufficient' ? '<span class="book-difficulty muted">اطلاعات کافی برای تخمین سطح نداریم.</span>'
-            : book.cefrEstimateStatus === 'error' ? '<span class="book-difficulty muted">تخمین سطح انجام نشد؛ دفعهٔ بعد دوباره تلاش می‌شود.</span>'
+          : book.cefrEstimateStatus === 'insufficient' ? '<span class="book-difficulty muted">سطح نامشخص</span>'
+            : book.cefrEstimateStatus === 'error' ? '<span class="book-difficulty muted">سطح نامشخص</span>'
               : '<span class="book-difficulty muted">در حال تخمین نمونهٔ کتاب…</span>';
+      const fileState = file?.epub
+        ? `<span class="book-cloud-state is-downloaded" role="img" aria-label="کتاب روی دستگاه ذخیره شده" title="روی دستگاه ذخیره شده">${icon('cloudCheck', 20)}</span>`
+        : `<span class="book-cloud-state" role="img" aria-label="فایل کتاب روی دستگاه نیست" title="فایل کتاب روی دستگاه نیست">${icon('cloudDownload', 20)}</span>`;
       return `
-        <article class="book-card" data-id="${book.id}">
-          ${cover}
+        <article class="book-card" data-id="${book.id}" aria-label="${escapeHtml(book.title)}">
+          <div class="book-cover-wrap">
+            <button type="button" class="book-cover-open book-open-btn" data-open-reader="${book.id}" aria-label="بازکردن ${escapeHtml(book.title)}">${cover}</button>
+            ${choice === 'hidden' ? '' : `<div class="book-cover-level">${levelMarkup}${compare?.far ? '<span class="cefr-level-hint">شاید کمی چالش‌برانگیز باشد</span>' : ''}</div>`}
+          </div>
           <div class="book-info">
-            <h3 class="book-title"><button type="button" class="book-open-btn" data-open-reader="${book.id}" dir="auto">${escapeHtml(book.title)}</button></h3>
-            <p class="book-author" dir="auto">${escapeHtml(book.author || 'نویسنده نامشخص')}</p>
-            ${bookWords.length ? `<p class="book-word-count">${faDigits(bookWords.length)} واژهٔ ذخیره‌شده${reviewedBookWords ? ` · ${faDigits(reviewedBookWords)} مرورشده` : ''}</p>` : ''}
-            ${choice === 'hidden' ? '' : `<div class="book-cefr-summary">${levelMarkup}${compare?.far ? '<span class="cefr-level-hint">شاید کمی چالش‌برانگیز باشد</span>' : ''}</div>`}
-            <div class="book-progress"><div class="book-progress-bar" style="width:${pct}%"></div></div>
-            <div class="book-foot">
-              <span class="book-progress-label">${faDigits(pct)}٪ خوانده شده</span>
-              <div class="book-actions">
-                <button type="button" class="icon-btn book-level-btn" data-level-settings="${book.id}" aria-label="تنظیم سطح پیشنهادی کتاب «${escapeHtml(book.title)}»">${icon('settings', 17)}</button>
-                <button type="button" class="icon-btn book-delete-btn" data-delete="${book.id}" aria-label="حذف کتاب «${escapeHtml(book.title)}»">${icon('trash', 17)}</button>
-              </div>
+            <div class="book-card-tools">
+              ${fileState}
+              <details class="book-menu">
+                <summary class="icon-btn book-menu-trigger" aria-label="گزینه‌های ${escapeHtml(book.title)}" title="گزینه‌ها">${icon('more', 21)}</summary>
+                <div class="book-menu-panel">
+                  <div class="book-menu-book"><b dir="auto">${escapeHtml(book.title)}</b><span dir="auto">${escapeHtml(book.author || 'نویسنده نامشخص')}</span></div>
+                  <button type="button" data-book-details="${book.id}">جزئیات کتاب</button>
+                  <button type="button" data-book-share="${book.id}">اشتراک‌گذاری</button>
+                  <button type="button" data-level-settings="${book.id}">تنظیم سطح</button>
+                  <button type="button" class="is-danger" data-delete="${book.id}">حذف از کتاب‌های من</button>
+                </div>
+              </details>
             </div>
+            <div class="book-progress-row"><div class="book-progress"><div class="book-progress-bar" style="width:${pct}%"></div></div><span class="book-progress-label">${faDigits(pct)}٪</span></div>
           </div>
         </article>`;
     }));
@@ -189,31 +191,24 @@ export async function renderLibrary(container) {
       <div class="page library-page">
         <div class="page-head">
           <div>
-            <h1>کتابخانه</h1>
-            <p class="muted">کتاب انگلیسی وارد کنید و با انتخاب واژه‌ها، فارسی یاد بگیرید.</p>
+            <h1>کتاب‌های من</h1>
+            <p class="muted">کتاب‌هایی که برای خواندن و یادگیری ذخیره کرده‌ای.</p>
           </div>
-          ${showHero ? '' : `
-          <div class="library-actions">
-            <button class="btn btn-primary" id="import-btn">${icon('plus', 18)} افزودن کتاب</button>
-            <button class="btn btn-ghost" id="online-library-btn">${icon('download', 18)} کتابخانهٔ آنلاین</button>
-          </div>`}
         </div>
 
         ${showHero ? `
         <section class="empty-hero" aria-label="شروع">
           <h2>کتابتان را اضافه کنید</h2>
-          <p class="muted">یک فایل EPUB وارد کنید؛ کتاب روی همین دستگاه می‌ماند و برای مطالعهٔ آفلاین آماده می‌شود.</p>
-          <button class="btn btn-primary btn-large" id="import-btn">${icon('plus', 18)} افزودن کتاب EPUB</button>
+          <p class="muted">از فروشگاه کتابی به کتاب‌های من اضافه کن؛ EPUB خودت را هم می‌توانی همان‌جا وارد کنی.</p>
+          <button class="btn btn-primary btn-large" id="store-btn">${icon('store', 18)} رفتن به فروشگاه کتاب</button>
           <div class="empty-hero-links">
             <button class="link-btn" id="sample-btn">افزودن کتاب نمونه</button>
-            <span class="empty-hero-sep" aria-hidden="true"></span>
-            <button class="link-btn" id="online-library-btn">کتابخانهٔ آنلاین</button>
           </div>
         </section>` : `
         <div class="home-row">
-          ${continueHtml(books[0], continueCover)}
           ${progress.dueCount > 0 ? reviewDueHtml(progress.dueCount) : ''}
         </div>
+        <div class="continue-dock">${continueHtml(books[0], continueCover)}</div>
         ${progressHtml(progress)}
         <details class="estimate-help"><summary>سطح پیشنهادی برای خواندن بر چه اساسی است؟</summary><p>این برچسب، تخمینی از متن نمونهٔ همین EPUB است؛ نه آزمون توانایی شما و نه سطح رسمی ناشر. نمونه از حداکثر ۸ بخشِ پراکنده در طول کتاب برداشته می‌شود. در نبود فهرست CEFR با مجوز و کالیبراسیون معتبر، برنامه از رتبه‌بندی محلیِ ۵۰۰۰ واژهٔ پرکاربرد انگلیسی برای نشانهٔ واژگانی (۵۰٪ وزن) و از طول جمله (۲۵٪)، پیوندهای پیچیده (۱۵٪) و اصطلاح‌های شناخته‌شده (۱۰٪) استفاده می‌کند. دیکشنری آفلاین فقط برای اصطلاح‌ها و یادداشت واژه‌های پیدا‌نشده به‌کار می‌رود، نه امتیاز واژگانی. برچسب‌های حدود A1 تا C2 استاندارد CEFR نیستند و نباید معادل آستانهٔ رسمی دانسته شوند. اطمینان فقط به تعداد و پراکندگی بخش‌ها و هم‌سویی نشانه‌ها مربوط است، نه تضمین دقت CEFR. اگر نمونه کافی نباشد، سطح حدس زده نمی‌شود. ${CEFR_LABEL_EXPLANATION} تخمین در پس‌زمینه انجام می‌شود؛ خواندن یا دسترسی به کتاب را مسدود نمی‌کند.</p></details>
         <div class="drop-zone" id="drop-zone">
@@ -236,6 +231,7 @@ export async function renderLibrary(container) {
       </div>`;
 
     container.querySelector('#import-btn')?.addEventListener('click', () => fileInput.click());
+    container.querySelector('#store-btn')?.addEventListener('click', () => navigate('#/online'));
     container.querySelector('#online-library-btn')?.addEventListener('click', () => navigate('#/online'));
     container.querySelector('#sample-btn')?.addEventListener('click', async () => {
       const btn = container.querySelector('#sample-btn');
@@ -280,10 +276,29 @@ export async function renderLibrary(container) {
     });
     container.querySelectorAll('.book-card').forEach((card) => {
       card.addEventListener('click', (e) => {
-        if (e.target.closest('button, a, select, input')) return;
+        if (e.target.closest('button, a, select, input, summary, details')) return;
         navigate(`#/reader/${card.dataset.id}`);
       });
     });
+    container.querySelectorAll('[data-book-details]').forEach((btn) => btn.addEventListener('click', () => {
+      const book = books.find((item) => item.id === Number(btn.dataset.bookDetails));
+      const bookWords = wordsByBook.get(Number(btn.dataset.bookDetails)) || [];
+      if (!book) return;
+      btn.closest('details')?.removeAttribute('open');
+      const body = document.createElement('div');
+      body.innerHTML = `<p dir="auto"><b>${escapeHtml(book.title)}</b></p><p dir="auto">${escapeHtml(book.author || 'نویسنده نامشخص')}</p><p>${faDigits(Math.round((book.progress || 0) * 100))}٪ مطالعه · ${faDigits(bookWords.length)} واژهٔ ذخیره‌شده</p>`;
+      openModal({ title: 'جزئیات کتاب', body, actions: [{ label: 'بستن', variant: 'btn-primary' }] });
+    }));
+    container.querySelectorAll('[data-book-share]').forEach((btn) => btn.addEventListener('click', async () => {
+      const book = books.find((item) => item.id === Number(btn.dataset.bookShare));
+      if (!book) return;
+      btn.closest('details')?.removeAttribute('open');
+      const url = new URL(`#/reader/${book.id}`, window.location.href).href;
+      try {
+        if (navigator.share) await navigator.share({ title: book.title, url });
+        else { await navigator.clipboard.writeText(url); toast('پیوند کتاب کپی شد'); }
+      } catch (error) { if (error?.name !== 'AbortError') toast('اشتراک‌گذاری این کتاب ممکن نشد', 'error'); }
+    }));
     container.querySelectorAll('[data-level-details]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();

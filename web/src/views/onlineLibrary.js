@@ -1,8 +1,9 @@
-import { listBooks, getBookFile } from '../lib/db.js';
+import { listBooks, getBookFile, addBook } from '../lib/db.js';
+import { importEpubFile } from '../lib/epub.js';
 import { estimateAndStoreDifficulty, cefrUserLabel } from '../lib/epubDifficulty.js';
 import { navigate } from '../lib/store.js';
 import { icon } from '../components/icons.js';
-import { emptyState, escapeHtml, openSheet, toast } from '../components/ui.js';
+import { emptyState, escapeHtml, toast } from '../components/ui.js';
 import { faDigits } from '../lib/text.js';
 import { downloadCatalogEpub, fetchCatalog, getCatalogUrl } from '../lib/catalog.js';
 
@@ -29,12 +30,13 @@ function getCoverUrl(catalogUrl, path) {
   }
 }
 
-export function renderOnlineLibrary(container) {
+export function renderOnlineLibrary(container, requestedBookId = '') {
   let disposed = false;
   let catalog = null;
   let catalogUrl = getCatalogUrl();
   let entries = [];
   let localBooks = [];
+  let activeDetailBook = null;
   let loadController = null;
   const downloadControllers = new Map();
 
@@ -42,13 +44,13 @@ export function renderOnlineLibrary(container) {
     <div class="page online-library-page">
       <div class="page-head online-library-head">
         <div class="online-library-title">
-          <button class="icon-btn" id="online-back" aria-label="بازگشت به کتابخانه">${icon('back', 22)}</button>
           <div>
-            <h1>کتابخانهٔ آنلاین</h1>
-            <p class="muted">کتاب‌های دارای مجوز انتشار را از مخزن عمومی پیدا و به دستگاهت اضافه کن.</p>
+            <h1>فروشگاه کتاب</h1>
+            <p class="muted">از فهرست عمومی کتاب بردار یا EPUB شخصی‌ات را به کتاب‌های من اضافه کن.</p>
           </div>
         </div>
         <div class="online-library-actions">
+          <button class="btn btn-primary" id="online-add-book">${icon('plus', 17)} افزودن کتاب</button>
           <button class="btn btn-ghost" id="online-refresh">${icon('refresh', 17)} به‌روزرسانی</button>
         </div>
       </div>
@@ -56,12 +58,35 @@ export function renderOnlineLibrary(container) {
       <div class="online-status" id="online-status" role="status" aria-live="polite" hidden></div>
       <div class="search-box online-search">${icon('search', 18)}<input id="online-search-input" type="search" placeholder="جستجو در عنوان، نویسنده یا موضوع…" aria-label="جستجو در کتابخانهٔ آنلاین" /></div>
       <div class="online-grid book-grid" id="online-book-grid"></div>
-      <p class="online-footnote">برای دیدن و به‌روزرسانی فهرست اینترنت لازم است؛ EPUB پس از دریافت فقط روی همین دستگاه ذخیره می‌شود و آفلاین می‌ماند. افزودن کتاب به مخزن عمومی طبق پروتکل و با بررسی مجوز انتشار انجام می‌شود.</p>
+      <p class="online-footnote">فهرست عمومی به اینترنت نیاز دارد. کتابی که از دستگاهت وارد می‌کنی در «کتاب‌های من» ذخیره می‌شود و آفلاین در دسترس می‌ماند.</p>
     </div>`;
 
   const status = container.querySelector('#online-status');
   const grid = container.querySelector('#online-book-grid');
   const searchInput = container.querySelector('#online-search-input');
+  const uploadInput = document.createElement('input');
+  uploadInput.type = 'file';
+  uploadInput.accept = '.epub,application/epub+zip';
+  uploadInput.hidden = true;
+  uploadInput.setAttribute('aria-label', 'انتخاب فایل کتاب EPUB');
+  container.appendChild(uploadInput);
+  container.querySelector('#online-add-book').addEventListener('click', () => uploadInput.click());
+  uploadInput.addEventListener('change', async () => {
+    const file = uploadInput.files?.[0];
+    uploadInput.value = '';
+    if (!file) return;
+    const button = container.querySelector('#online-add-book');
+    button.disabled = true;
+    try {
+      toast('در حال افزودن کتاب…');
+      const localId = await importEpubFile(file, addBook);
+      toast('کتاب به کتاب‌های من اضافه شد.');
+      navigate(`#/reader/${localId}`);
+    } catch (error) {
+      toast(error.message || 'افزودن کتاب ناموفق بود.', 'error');
+      button.disabled = false;
+    }
+  });
   const setStatus = (message, type = 'info') => {
     if (disposed) return;
     status.textContent = message;
@@ -69,7 +94,8 @@ export function renderOnlineLibrary(container) {
     status.hidden = !message;
   };
 
-  function showBookDetails(book) {
+  function renderBookDetail(book) {
+    activeDetailBook = book;
     const localBook = localBooks.find((item) => item.onlineSource?.catalogId === catalog?.catalogId && item.onlineSource?.bookId === book.id);
     const coverUrl = getCoverUrl(catalogUrl, book.cover);
     const cover = coverUrl
@@ -81,10 +107,8 @@ export function renderOnlineLibrary(container) {
     const action = localBook
       ? `<button class="btn btn-primary" data-detail-open="${localBook.id}">${icon('book', 18)} ادامهٔ خواندن</button>`
       : `<button class="btn btn-primary" data-detail-download="${escapeHtml(book.id)}">${icon('download', 18)} افزودن به کتابخانه</button>`;
-    const sheet = openSheet({
-      title: 'جزئیات کتاب',
-      className: 'book-detail-sheet',
-      body: `
+    container.innerHTML = `
+      <div class="page online-library-page book-detail-page">
         <div class="book-detail-hero">${cover}<div class="book-detail-heading">
           <h2 dir="auto">${escapeHtml(book.title)}</h2><p dir="auto">${escapeHtml(book.authors.join('، '))}</p>
           <div class="online-book-badges">${level}<span class="meta-chip">${escapeHtml(book.language.toUpperCase())} · ${formatBytes(book.size)}</span></div>
@@ -100,35 +124,51 @@ export function renderOnlineLibrary(container) {
         </dl></section>
         <section class="book-detail-section" role="tabpanel" tabindex="0" aria-labelledby="detail-tab-license" id="detail-license" hidden><h3>مجوز و منبع</h3><p>${escapeHtml(book.license.attribution)}</p>
           <div class="online-book-meta"><a href="${escapeHtml(book.sourceUrl)}" target="_blank" rel="noopener noreferrer">صفحهٔ منبع کتاب</a><a href="${escapeHtml(book.license.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(book.license.name)}</a></div>
-        </section>`,
-    });
-    sheet.body.addEventListener('click', (event) => {
+        </section>
+      </div>`;
+  }
+
+  container.addEventListener('click', async (event) => {
       const sectionButton = event.target.closest('[data-detail-tab]');
       if (sectionButton) {
-        sheet.body.querySelectorAll('[data-detail-tab]').forEach((tab) => {
+        container.querySelectorAll('[data-detail-tab]').forEach((tab) => {
           const active = tab === sectionButton;
           tab.classList.toggle('active', active);
           tab.setAttribute('aria-selected', String(active));
         });
-        sheet.body.querySelectorAll('.book-detail-section').forEach((panel) => {
+        container.querySelectorAll('.book-detail-section').forEach((panel) => {
           panel.hidden = panel.id !== sectionButton.dataset.detailTab;
         });
         return;
       }
-      const openButton = event.target.closest('[data-detail-open]');
+      const openButton = event.target.closest('[data-detail-open], [data-open-book]');
       if (openButton) {
-        const id = Number(openButton.dataset.detailOpen);
-        sheet.close();
+        const id = Number(openButton.dataset.detailOpen || openButton.dataset.openBook);
         navigate(`#/reader/${id}`);
         return;
       }
       const downloadButton = event.target.closest('[data-detail-download]');
-      if (downloadButton) {
-        sheet.close();
-        grid.querySelector(`[data-download-book="${CSS.escape(book.id)}"]`)?.click();
+      const book = activeDetailBook;
+      if (!downloadButton || !catalog || !book || downloadControllers.has(book.id)) return;
+      const controller = new AbortController();
+      downloadControllers.set(book.id, controller);
+      downloadButton.disabled = true;
+      downloadButton.textContent = 'در حال دریافت…';
+      try {
+        const localId = await downloadCatalogEpub(catalogUrl, book, catalog, { signal: controller.signal });
+        const localFile = await getBookFile(localId);
+        if (localFile?.epub) estimateAndStoreDifficulty(localId, localFile.epub).catch(() => {});
+        if (disposed) return;
+        localBooks = await listBooks();
+        renderBookDetail(book);
+        toast('کتاب به کتاب‌های این دستگاه اضافه شد؛ تخمین محدود در پس‌زمینه انجام می‌شود.');
+      } catch (err) {
+        if (!disposed && err?.name !== 'AbortError') toast(err.message || 'دریافت کتاب ناموفق بود.', 'error');
+        if (!disposed) renderBookDetail(book);
+      } finally {
+        downloadControllers.delete(book.id);
       }
-    });
-  }
+  });
 
   function renderCards() {
     if (disposed) return;
@@ -144,40 +184,16 @@ export function renderOnlineLibrary(container) {
     }
 
     grid.innerHTML = visible.map((book) => {
-      const localBook = localBooks.find((item) => item.onlineSource?.catalogId === catalog?.catalogId && item.onlineSource?.bookId === book.id);
       const coverUrl = getCoverUrl(catalogUrl, book.cover);
       const cover = coverUrl
         ? `<img class="book-cover online-book-cover" src="${escapeHtml(coverUrl)}" alt="جلد ${escapeHtml(book.title)}" loading="lazy" referrerpolicy="no-referrer" />`
         : `<div class="book-cover book-cover-fallback online-book-cover">${icon('book', 36)}</div>`;
-      const level = book.cefrLevel
-        ? `<span class="level-chip" title="سطح تقریبی بر پایهٔ استاندارد CEFR">${escapeHtml(book.cefrLevel)} · ${escapeHtml(cefrUserLabel(book.cefrLevel))}</span>`
-        : '';
-      const action = localBook
-        ? `<button class="btn btn-primary btn-small" data-open-book="${localBook.id}">${icon('book', 16)} خواندن</button>`
-        : `<button class="btn btn-primary btn-small" data-download-book="${escapeHtml(book.id)}">${icon('download', 16)} افزودن به کتابخانه</button>`;
       return `
-        <article class="online-book-card" data-book-id="${escapeHtml(book.id)}">
+        <article class="online-book-card" data-view-book="${escapeHtml(book.id)}" role="link" tabindex="0" aria-label="مشاهدهٔ ${escapeHtml(book.title)}، ${escapeHtml(book.authors.join('، '))}">
           <div class="online-book-media">${cover}</div>
           <div class="online-book-info">
             <h2 class="book-title" dir="auto">${escapeHtml(book.title)}</h2>
             <p class="book-author" dir="auto">${escapeHtml(book.authors.join('، '))}</p>
-            <div class="online-book-badges">
-              ${level}
-              <span class="meta-chip">${escapeHtml(book.language.toUpperCase())} · ${formatBytes(book.size)}</span>
-            </div>
-            <details class="online-book-description">
-              <summary>خلاصهٔ کتاب</summary>
-              <p>${escapeHtml(book.description || 'توضیحی برای این کتاب ثبت نشده است.')}</p>
-            </details>
-            <details class="online-book-license">
-              <summary>مجوز و منبع</summary>
-              <p class="online-book-attribution">${escapeHtml(book.license.attribution)}</p>
-              <div class="online-book-meta">
-                <a href="${escapeHtml(book.sourceUrl)}" target="_blank" rel="noopener noreferrer">منبع کتاب</a>
-                <a href="${escapeHtml(book.license.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(book.license.name)}</a>
-              </div>
-            </details>
-            <div class="online-book-actions">${action}<button class="btn btn-ghost btn-small" data-view-book="${escapeHtml(book.id)}">جزئیات</button></div>
           </div>
         </article>`;
     }).join('');
@@ -209,7 +225,14 @@ export function renderOnlineLibrary(container) {
       if (disposed) return;
       const updated = formatDate(catalog.updatedAt);
       setStatus(`${catalog.name} · ${faDigits(entries.length)} کتاب · به‌روزرسانی: ${updated}`, 'success');
-      renderCards();
+      if (requestedBookId) {
+        const selectedBook = entries.find((item) => item.id === requestedBookId);
+        if (selectedBook) renderBookDetail(selectedBook);
+        else {
+          setStatus('این کتاب در فهرست فروشگاه پیدا نشد.', 'error');
+          renderCards();
+        }
+      } else renderCards();
     } catch (err) {
       if (disposed || err?.name === 'AbortError') return;
       setStatus(`${err.message || 'اتصال به مخزن ناموفق بود.'} بررسی کن که نشانی درست باشد و میزبان اجازهٔ درخواست مرورگر (CORS) بدهد.`, 'error');
@@ -217,20 +240,13 @@ export function renderOnlineLibrary(container) {
     }
   }
 
-  container.querySelector('#online-back').addEventListener('click', () => navigate('#/library'));
   container.querySelector('#online-refresh').addEventListener('click', () => loadCatalog());
   searchInput.addEventListener('input', renderCards);
 
   grid.addEventListener('click', async (event) => {
-    const openButton = event.target.closest('[data-open-book]');
-    if (openButton) {
-      navigate(`#/reader/${Number(openButton.dataset.openBook)}`);
-      return;
-    }
     const detailButton = event.target.closest('[data-view-book]');
     if (detailButton) {
-      const book = entries.find((item) => item.id === detailButton.dataset.viewBook);
-      if (book) showBookDetails(book);
+      navigate(`#/online/${encodeURIComponent(detailButton.dataset.viewBook)}`);
       return;
     }
     const downloadButton = event.target.closest('[data-download-book]');
@@ -259,9 +275,17 @@ export function renderOnlineLibrary(container) {
     }
   });
 
+  grid.addEventListener('keydown', (event) => {
+    const card = event.target.closest('[data-view-book]');
+    if (!card || !['Enter', ' '].includes(event.key)) return;
+    event.preventDefault();
+    navigate(`#/online/${encodeURIComponent(card.dataset.viewBook)}`);
+  });
+
   loadCatalog();
   return () => {
     disposed = true;
+    uploadInput.remove();
     loadController?.abort();
     for (const controller of downloadControllers.values()) controller.abort();
     downloadControllers.clear();
