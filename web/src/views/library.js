@@ -6,7 +6,6 @@ import { store, navigate } from '../lib/store.js';
 import { computeProgress } from '../lib/progress.js';
 import { icon } from '../components/icons.js';
 import { toast, confirmDialog, escapeHtml, openModal } from '../components/ui.js';
-import { renderQuickStart } from '../components/quickStart.js';
 import { faDigits } from '../lib/text.js';
 
 function progressHtml(p) {
@@ -218,8 +217,6 @@ export async function renderLibrary(container) {
 
         <div class="notice notice-warn import-error" id="import-error" hidden></div>
 
-        <div id="quick-start"></div>
-
         ${showFilters ? `
         <div class="chips" id="book-filters" role="group" aria-label="فیلتر کتاب‌ها">
           ${BOOK_FILTERS.map((f) => `<button class="chip ${bookFilter === f.id ? 'chip-active' : ''}" data-book-filter="${f.id}" aria-pressed="${bookFilter === f.id}">${f.label}</button>`).join('')}
@@ -251,11 +248,6 @@ export async function renderLibrary(container) {
       if (books[0]) navigate(`#/reader/${books[0].id}`);
     });
     container.querySelector('#review-due-btn')?.addEventListener('click', () => navigate('#/review'));
-
-    const quickStartHost = container.querySelector('#quick-start');
-    if (quickStartHost && !store.settings.tourDone) {
-      renderQuickStart(quickStartHost, { books, words, draw });
-    }
 
     container.querySelectorAll('[data-book-filter]').forEach((btn) => {
       btn.addEventListener('click', () => { bookFilter = btn.dataset.bookFilter; draw(); });

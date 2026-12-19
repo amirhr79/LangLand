@@ -111,7 +111,12 @@ function bsearch(terms, key) {
   return -1;
 }
 
-export function createDict(bytes, { includeIdioms = true } = {}) {
+/**
+ * باز کردن قالب باینری LLD2 (بخش مدخل‌ها + بخش عبارت‌ها).
+ * دیکشنری فارسی و انگلیسی زبان‌لند هر دو از همین قالب استفاده می‌کنند و فقط
+ * شکل payload هر مدخل با هم فرق دارد.
+ */
+export function openLld2(bytes) {
   if (bytes.length < 48 || !hasMagic(bytes)) {
     throw new Error('قالب دیکشنری نامعتبر است');
   }
@@ -154,6 +159,12 @@ export function createDict(bytes, { includeIdioms = true } = {}) {
     const i = bsearch(phrases.terms, key);
     return i < 0 ? null : payload(phrases, i);
   }
+
+  return { entryCount, phraseCount, findEntry, findPhrase };
+}
+
+export function createDict(bytes, { includeIdioms = true } = {}) {
+  const { entryCount, phraseCount, findEntry, findPhrase } = openLld2(bytes);
 
   function makeEntry(key, rec, via) {
     const senses = rec.s || [];

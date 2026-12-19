@@ -122,7 +122,7 @@ test('daily review goal is included in backup and restored, while consent is not
   await setSetting('dailyReviewGoal', 20);
   await setSetting('externalTranslationConsent', 'yes');
   const exported = JSON.parse(await exportBackup());
-  assert.equal(exported.version, 2);
+  assert.equal(exported.version, 3);
   assert.equal(exported.preferences.dailyReviewGoal, 20);
   assert.equal(exported.preferences.externalTranslationConsent, undefined);
 

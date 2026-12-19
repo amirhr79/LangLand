@@ -66,6 +66,14 @@ export function initDictionary(dictionaryUrl) {
   return readyPromise;
 }
 
+// دیکشنری انگلیسی جداگانه و تنبل بارگذاری می‌شود؛ آدرسش فقط نگه داشته می‌شود
+// تا پس از ری‌استارت worker (مثلاً بعد از یک خطای گذرا) دوباره قابل استفاده باشد.
+let englishUrl = null;
+
+export function setEnglishDictionaryUrl(dictionaryUrl) {
+  if (dictionaryUrl) englishUrl = dictionaryUrl;
+}
+
 function ensureReady() {
   if (readyPromise) return readyPromise;
   // پس از یک شکست، با اولین استفادهٔ بعدی دوباره تلاش می‌شود
@@ -82,4 +90,18 @@ export function dictionaryLookup(raw) {
 export function dictionaryCount() {
   if (!readyPromise && !lastUrl) return Promise.resolve({ count: 0, idiomCount: 0 });
   return ensureReady().then(() => rpc('count'));
+}
+
+/**
+ * تعریف انگلیسی واژه را از دیکشنری آفلاین انگلیسی می‌آورد.
+ * اولین فراخوانی فایل دیکشنری را دانلود می‌کند، پس مهلت طولانی می‌گیرد.
+ */
+export function englishDictionaryLookup(raw) {
+  return ensureReady().then(() => rpc('lookup-en', { raw, dictionaryUrl: englishUrl }, INIT_TIMEOUT_MS));
+}
+
+/** بارگذاری پیش‌دستانهٔ دیکشنری انگلیسی (بعد از اولین درخواست، بی‌هزینه است). */
+export function warmEnglishDictionary() {
+  if (!englishUrl) return Promise.reject(new Error('آدرس دیکشنری انگلیسی تنظیم نشده'));
+  return ensureReady().then(() => rpc('init-en', { dictionaryUrl: englishUrl }, INIT_TIMEOUT_MS));
 }

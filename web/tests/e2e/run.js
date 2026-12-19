@@ -78,6 +78,13 @@ try {
   await page.goto(BASE, { waitUntil: 'networkidle', timeout: 60000 });
   await page.waitForSelector('#view.app-view', { timeout: 15000 });
   check('app shell + primary navigation', await page.locator('.bottom-nav .nav-btn').count() === 4);
+  // راهنمای اولین ورود: یک‌بار پیشنهاد می‌شود، قابل شروع و قابل بستن است
+  check('first run offers the guided tour once', await page.locator('.modal-overlay .modal-actions .btn-primary').count() === 1);
+  await page.click('.modal-overlay .modal-actions .btn-primary');
+  await page.waitForSelector('.coach-card', { timeout: 10000 });
+  check('guided tour shows the first page with progress and skip', await page.locator('.coach-card .coach-progress').count() === 1 && await page.locator('.coach-card [data-coach="close"]').count() === 1);
+  await page.click('.coach-card [data-coach="close"]');
+  await page.waitForSelector('.coach-card', { state: 'detached', timeout: 10000 });
   check('skip-to-content link exists for keyboards', await page.locator('#skip-link').count() === 1);
   check('empty state offers one primary add action', await page.locator('.empty-hero #import-btn').count() === 1 && await page.locator('.empty-hero #online-library-btn').count() === 1);
   await page.screenshot({ path: `${OUT}01-library.png` });
@@ -99,7 +106,6 @@ try {
   await page.waitForSelector('[data-open-book]', { timeout: 30000 });
   check('bundled public-domain EPUB hash is verified and stored locally', await page.locator('[data-open-book]').count() === 1);
   await gotoHash('#/library', '#import-btn');
-  check('quick start checklist greets new users with three steps', await page.locator('.tour-card .tour-step').count() === 3);
   check('progress panel shows learned words, today reviews and reading amount', await page.locator('.progress-card .progress-stat').count() === 3);
   check('continue-reading card guides where to pick up', await page.locator('.continue-card #continue-btn').count() === 1);
 

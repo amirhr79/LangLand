@@ -1,8 +1,8 @@
 import './styles.css';
 import { registerSW } from 'virtual:pwa-register';
-import { initStore, store, navigate } from './lib/store.js';
+import { initStore, store, navigate, updateSetting } from './lib/store.js';
 import { initAppHeight } from './lib/viewport.js';
-import { initDictionary, dictionaryCount } from './lib/dictionary.js';
+import { initDictionary, dictionaryCount, setEnglishDictionaryUrl } from './lib/dictionary.js';
 import { renderLibrary } from './views/library.js';
 import { renderOnlineLibrary } from './views/onlineLibrary.js';
 import { renderReader } from './views/reader.js';
@@ -10,9 +10,12 @@ import { renderLeitner } from './views/leitner.js';
 import { renderReview } from './views/review.js';
 import { renderDictionary } from './views/dictionary.js';
 import { renderSettings } from './views/settings.js';
+import { renderAccount } from './views/account.js';
+import { maybeOfferOnboarding } from './components/onboarding.js';
 import { icon } from './components/icons.js';
 import { toast, escapeHtml } from './components/ui.js';
 import dictionaryUrl from '../../assets/dictionary.ll.gz?url';
+import englishDictionaryUrl from '../../assets/dictionary-en.ll.gz?url';
 import appIconUrl from '../../assets/icon.png?url';
 
 const app = document.getElementById('app');
@@ -38,7 +41,9 @@ function renderShell() {
         </a>
       </div>
       <div class="app-header-actions">
+        <button type="button" class="icon-btn" id="header-theme" aria-label="تغییر به پوستهٔ روشن" title="تغییر به پوستهٔ روشن">${icon('sun', 21)}</button>
         <button type="button" class="icon-btn" id="header-search" aria-label="جست‌وجوی کتاب‌ها" title="جست‌وجوی کتاب‌ها">${icon('search', 21)}</button>
+        <button type="button" class="icon-btn" id="header-account" aria-label="حساب کاربری" title="حساب کاربری">${icon('user', 21)}</button>
       </div>
     </header>
     <main id="view" class="app-view" tabindex="-1"></main>
@@ -63,11 +68,27 @@ function renderShell() {
     focusOnlineSearch = true;
     navigate('#/online');
   });
+  app.querySelector('#header-account').addEventListener('click', () => navigate('#/account'));
+  app.querySelector('#header-theme').addEventListener('click', async () => {
+    const nextTheme = store.settings.appTheme === 'dark' ? 'light' : 'dark';
+    await updateSetting('appTheme', nextTheme);
+    syncThemeButton();
+  });
   document.getElementById('skip-link').addEventListener('click', () => {
     const view = document.getElementById('view');
     view?.focus();
     view?.scrollTo?.({ top: 0 });
   });
+}
+
+function syncThemeButton() {
+  const button = app.querySelector('#header-theme');
+  if (!button) return;
+  const isDark = store.settings.appTheme === 'dark';
+  const label = isDark ? 'تغییر به پوستهٔ روشن' : 'تغییر به پوستهٔ تیره';
+  button.setAttribute('aria-label', label);
+  button.title = label;
+  button.innerHTML = icon(isDark ? 'sun' : 'moon', 21);
 }
 
 function setActiveNav(route) {
@@ -118,10 +139,11 @@ async function route() {
   try {
     if (name === 'reader') cleanup = await renderReader(mount, Number(param));
     else if (name === 'online') cleanup = renderOnlineLibrary(mount, param || '');
-    else if (name === 'review') cleanup = await renderReview(mount);
-    else if (name === 'leitner') cleanup = await renderLeitner(mount);
+    else if (name === 'review') cleanup = await renderReview(mount, param ? decodeURIComponent(param) : '');
+    else if (name === 'leitner') cleanup = await renderLeitner(mount, param ? decodeURIComponent(param) : '');
     else if (name === 'dictionary') cleanup = await renderDictionary(mount);
     else if (name === 'settings') cleanup = await renderSettings(mount);
+    else if (name === 'account') cleanup = await renderAccount(mount);
     else cleanup = await renderLibrary(mount);
   } catch (err) {
     console.error(err);
@@ -145,6 +167,7 @@ async function boot() {
   initAppHeight();
   renderShell();
   await initStore();
+  syncThemeButton();
   window.addEventListener('hashchange', route);
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
@@ -152,6 +175,10 @@ async function boot() {
   });
   registerSW({ immediate: true });
   route();
+  maybeOfferOnboarding().catch((err) => console.error(err));
+  // دیکشنری انگلیسی حجیم است و هنگام راه‌اندازی دانلود نمی‌شود؛ فقط آدرسش ثبت می‌شود
+  // تا اولین درخواست «تعریف انگلیسی» آن را تنبل بارگذاری کند.
+  setEnglishDictionaryUrl(new URL(englishDictionaryUrl, document.baseURI).href);
   initDictionary(new URL(dictionaryUrl, document.baseURI).href)
     .then(async () => {
       store.dictReady = true;
