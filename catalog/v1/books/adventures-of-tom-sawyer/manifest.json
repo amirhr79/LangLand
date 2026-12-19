@@ -1,0 +1,28 @@
+{
+  "protocol": "langland-book",
+  "version": 1,
+  "id": "adventures-of-tom-sawyer",
+  "title": "The Adventures of Tom Sawyer, Complete",
+  "authors": [
+    "Mark Twain"
+  ],
+  "language": "en",
+  "description": "ماجراهای تام سایر و دوستانش در شهری کوچک در کنار رود می‌سی‌سی‌پی.",
+  "content": {
+    "format": "epub",
+    "path": "book.epub",
+    "size": 288751,
+    "sha256": "fe35a8197504c0331a5b0c3bb5098a9aa6f57491cb9ae208e21e5377784e44f5"
+  },
+  "license": {
+    "id": "Project-Gutenberg-License",
+    "name": "Project Gutenberg License — public-domain original work",
+    "url": "https://www.gutenberg.org/policy/license.html",
+    "attribution": "Original work by Mark Twain (d. 1910); Project Gutenberg eBook #74. The original work is public domain in the Netherlands; the Project Gutenberg notice in this EPUB is retained."
+  },
+  "sourceUrl": "https://www.gutenberg.org/ebooks/74",
+  "cover": {
+    "path": "cover.jpg",
+    "sha256": "3478f3d9ca35554d5f47a9c3abe8e17760cd24ff416506447f6ad8d4c1e2dbcd"
+  }
+}

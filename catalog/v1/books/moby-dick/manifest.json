@@ -1,0 +1,28 @@
+{
+  "protocol": "langland-book",
+  "version": 1,
+  "id": "moby-dick",
+  "title": "Moby Dick; Or, The Whale",
+  "authors": [
+    "Herman Melville"
+  ],
+  "language": "en",
+  "description": "رمان دریایی هرمان ملویل دربارهٔ سفر کشتی پکوئود و تعقیب نهنگ سفید.",
+  "content": {
+    "format": "epub",
+    "path": "book.epub",
+    "size": 727453,
+    "sha256": "4c4bd055e2d91a0a27a4220b5f1927e259595970ea5fae1346849ab16df3b271"
+  },
+  "license": {
+    "id": "Project-Gutenberg-License",
+    "name": "Project Gutenberg License — public-domain original work",
+    "url": "https://www.gutenberg.org/policy/license.html",
+    "attribution": "Original work by Herman Melville (d. 1891); Project Gutenberg eBook #2701. The original work is public domain in the Netherlands; the Project Gutenberg notice in this EPUB is retained."
+  },
+  "sourceUrl": "https://www.gutenberg.org/ebooks/2701",
+  "cover": {
+    "path": "cover.jpg",
+    "sha256": "b448f9d7358d6ff5a418054c922ae07620f94c56b9bbfd2adabf6a976c394504"
+  }
+}

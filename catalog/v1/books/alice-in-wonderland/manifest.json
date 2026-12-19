@@ -1,0 +1,28 @@
+{
+  "protocol": "langland-book",
+  "version": 1,
+  "id": "alice-in-wonderland",
+  "title": "Alice's Adventures in Wonderland",
+  "authors": [
+    "Lewis Carroll"
+  ],
+  "language": "en",
+  "description": "ماجرای آلیس که وارد دنیایی خیال‌انگیز با شخصیت‌ها و اتفاق‌های نامتعارف می‌شود.",
+  "content": {
+    "format": "epub",
+    "path": "book.epub",
+    "size": 136761,
+    "sha256": "5c0706a6ad6ed931c1ad1892461490250ea8818a5429db708381d336a25815e9"
+  },
+  "license": {
+    "id": "Project-Gutenberg-License",
+    "name": "Project Gutenberg License — public-domain original work",
+    "url": "https://www.gutenberg.org/policy/license.html",
+    "attribution": "Original work by Lewis Carroll (d. 1898); Project Gutenberg eBook #11. The original work is public domain in the Netherlands; the Project Gutenberg notice in this EPUB is retained."
+  },
+  "sourceUrl": "https://www.gutenberg.org/ebooks/11",
+  "cover": {
+    "path": "cover.jpg",
+    "sha256": "efd8384ea5b1f430102ea4a9b7fcb75eaac5626a49c22b00b848f104cfb7a571"
+  }
+}
