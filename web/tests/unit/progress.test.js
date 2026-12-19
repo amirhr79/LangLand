@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeProgress, nextStepFor, startOfDay, isLearned, LEARNED_STABILITY } from '../../src/lib/progress.js';
-import { tourSteps, isTourComplete } from '../../src/lib/tour.js';
+import { onboardingPlan, onboardingProgress, INTRO_STEPS, PRACTICE_STEPS } from '../../src/lib/onboarding.js';
+import { faDigits } from '../../src/lib/text.js';
 import { State } from '../../src/lib/fsrs.js';
 
 const NOW = new Date('2026-06-15T12:00:00').getTime(); // نیمروز به وقت محلی
@@ -69,16 +70,30 @@ test('next step priority: setup → review due → read → done', () => {
   assert.equal(nextStepFor({ bookCount: 1, wordCount: 2, reviewsToday: 4 }).key, 'all-done');
 });
 
-test('tour steps derive completion from real user data', () => {
-  const fresh = tourSteps({});
-  assert.equal(fresh.length, 3);
-  assert.ok(!isTourComplete(fresh));
+test('onboarding plan walks every main page and ends with the real practice path', () => {
+  const plan = onboardingPlan();
+  assert.equal(plan.length, INTRO_STEPS.length + PRACTICE_STEPS.length + 2);
+  assert.equal(plan[0].id, 'library');
+  assert.equal(plan.filter((step) => step.kind === 'intro').length, INTRO_STEPS.length);
+  assert.equal(plan.filter((step) => step.kind === 'practice').length, PRACTICE_STEPS.length);
+  assert.deepEqual(
+    plan.filter((step) => step.kind === 'intro').map((step) => step.route),
+    ['#/library', '#/online', '#/reader', '#/leitner', '#/dictionary', '#/settings'],
+  );
+  assert.deepEqual(
+    PRACTICE_STEPS.map((step) => step.signal),
+    ['book-opened', 'word-saved', 'reviewed'],
+  );
+  assert.deepEqual(
+    PRACTICE_STEPS.map((step) => step.route),
+    ['#/reader', '#/reader', '#/leitner'],
+  );
+});
 
-  const saw = tourSteps({ bookCount: 1, sawMeaning: true });
-  assert.ok(saw[0].done);
-  assert.ok(saw[1].done);
-  assert.ok(!saw[2].done);
-
-  const done = tourSteps({ bookCount: 1, wordCount: 1 });
-  assert.ok(isTourComplete(done));
+test('onboarding progress labels name the section and the step', () => {
+  const plan = onboardingPlan();
+  assert.equal(onboardingProgress(plan, 0), `معرفی ۱ از ${faDigits(INTRO_STEPS.length)}`);
+  assert.equal(onboardingProgress(plan, INTRO_STEPS.length), 'تمرین');
+  assert.equal(onboardingProgress(plan, INTRO_STEPS.length + 1), `تمرین ۱ از ${faDigits(PRACTICE_STEPS.length)}`);
+  assert.equal(onboardingProgress(plan, plan.length - 1), 'پایان');
 });

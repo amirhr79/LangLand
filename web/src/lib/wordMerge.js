@@ -49,7 +49,7 @@ export function mergeWords(target, other) {
   const primary = pickPrimary(target, other);
   const secondary = primary === target ? other : target;
   const merged = { ...primary };
-  for (const field of ['meaning', 'sentence', 'cfi', 'chapter', 'bookTitle']) {
+  for (const field of ['meaning', 'definitionEn', 'sentence', 'cfi', 'chapter', 'bookTitle']) {
     if (!merged[field] && secondary[field]) merged[field] = secondary[field];
   }
   merged.contexts = mergeContexts(target.contexts || [], other.contexts || []);

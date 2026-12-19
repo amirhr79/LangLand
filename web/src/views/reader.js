@@ -1,5 +1,5 @@
 import ePub, { EpubCFI } from 'epubjs';
-import { getBook, getBookFile, listWords, addWord, findWord, findWordForUser, deleteWord, updateWord, updateBook } from '../lib/db.js';
+import { getBook, getBookFile, listWords, addWord, findWord, findWordForUser, deleteWord, updateWord, updateBook, ensureBookWordFolder, linkWordToFolders, wordFolderIds } from '../lib/db.js';
 import { store, updateSetting, navigate } from '../lib/store.js';
 import { dictionaryLookup } from '../lib/dictionary.js';
 import { translateText } from '../lib/translate.js';
@@ -8,9 +8,11 @@ import { speak } from '../lib/tts.js';
 import { icon } from '../components/icons.js';
 import { openSheet, openModal, toast, escapeHtml, confirmDialog, isDialogOpen, isEditableTarget } from '../components/ui.js';
 import { openWordDetail } from '../components/wordDetail.js';
-import { sensesHtml, entryHeadHtml, idiomDetailsHtml, bindSenseExpanders, meaningHtml } from '../components/senses.js';
+import { sensesHtml, entryHeadHtml, idiomDetailsHtml, bindSenseExpanders, meaningHtml, englishDefinitionHtml, bindEnglishDefinitions } from '../components/senses.js';
 import { WORD_CLASS, unwrapWords, wrapRanges, logicalText, toTextBoundaries } from '../lib/wordWrap.js';
 import { mergeContexts } from '../lib/wordMerge.js';
+import { chooseWordFolders } from '../lib/wordFolders.js';
+import { noteOnboardingSignal } from '../components/onboarding.js';
 
 const THEMES = {
   light: { bg: '#FFFFFF', fg: '#1A1A1A' },
@@ -70,6 +72,7 @@ export async function renderReader(container, bookId) {
   if (!book) { navigate('#/library'); return; }
   const file = await getBookFile(bookId);
   if (!file?.epub) { toast('فایل کتاب یافت نشد', 'error'); navigate('#/library'); return; }
+  noteOnboardingSignal('book-opened');
 
   let words = (await listWords()).filter((word) => word.bookId === bookId
     || (word.contexts || []).some((context) => context.bookId === bookId));
@@ -356,7 +359,7 @@ export async function renderReader(container, bookId) {
   }
 
   // ذخیرهٔ واژهٔ انتخاب‌شده با پیام کوتاه و امکان «برگرداندن».
-  async function saveSelectionWord({ text, cfi, sentence }, meaningOverride) {
+  async function saveSelectionWord({ text, cfi, sentence }, meaningOverride, definitionOverride) {
     const key = normalizeTerm(text);
     const localExisting = await findWord(bookId, key);
     const existing = await findWordForUser(key) || localExisting;
@@ -367,6 +370,7 @@ export async function renderReader(container, bookId) {
       const refreshed = {
         ...existing,
         meaning: existing.meaning || meaningOverride || '',
+        definitionEn: existing.definitionEn || definitionOverride || '',
         sentence: existing.sentence || sentence || '',
         chapter: existing.chapter || occurrence.chapter,
         cfi: existing.cfi || cfi || null,
@@ -374,10 +378,14 @@ export async function renderReader(container, bookId) {
         contexts,
       };
       await updateWord(refreshed);
+      const sourceFolder = await ensureBookWordFolder(bookId, book.title);
+      if (sourceFolder) await linkWordToFolders(existing.id, [sourceFolder.id]);
+      refreshed.folderIds = await wordFolderIds(existing.id);
       words = words.some((w) => w.id === existing.id)
         ? words.map((w) => w.id === existing.id ? refreshed : w)
         : [...words, refreshed];
       applyWordColors();
+      noteOnboardingSignal('word-saved');
       toast('این واژه از قبل ذخیره شده؛ کارت موجود به‌روز شد', 'info', {
         actionLabel: 'نمایش کارت', onAction: () => openSavedWord(existing.id),
       });
@@ -388,9 +396,12 @@ export async function renderReader(container, bookId) {
       const lookup = await dictionaryLookup(text);
       meaning = lookup.entries.map((e) => e.meaning).filter(Boolean).join('، ');
     }
+    const folderIds = await chooseWordFolders({ bookId, suggestedTitle: book.title });
+    if (!folderIds) return null;
     const now = Date.now();
     const word = await addWord({
-      bookId, term: text, lookupKey: key, meaning, sentence, bookTitle: book.title,
+      bookId, term: text, lookupKey: key, meaning, sentence, bookTitle: book.title, folderIds,
+      definitionEn: definitionOverride || '',
       chapter: chapterLabel.textContent || '', cfi,
       contexts: [{ bookId, bookTitle: book.title, bookFileName: book.fileName || '', chapter: chapterLabel.textContent || '', sentence: sentence || '', cfi: cfi || null }],
       createdAt: now, state: 0, step: 0, stability: null, difficulty: null,
@@ -399,6 +410,7 @@ export async function renderReader(container, bookId) {
     words = words.filter((w) => w.id !== word.id);
     words.push(word);
     applyWordColors();
+    noteOnboardingSignal('word-saved');
     toast('به لایتنر اضافه شد', 'info', {
       actionLabel: 'برگرداندن',
       onAction: async () => {
@@ -420,7 +432,6 @@ export async function renderReader(container, bookId) {
   function openSelectionSheet({ text, cfi, sentence }) {
     hideToolbar();
     activeSheet?.close();
-    if (!store.settings.tourSawMeaning) updateSetting('tourSawMeaning', true);
     const body = document.createElement('div');
     body.className = 'dict-sheet';
     body.innerHTML = `<div class="loading">${icon('search', 18)} در حال جستجو…</div>`;
@@ -440,6 +451,7 @@ export async function renderReader(container, bookId) {
       body.innerHTML = `
         ${lookup.entries.length ? entriesHtml : `<div class="notice notice-warn">${icon('info', 18)}<span>معنی پیدا نشد.</span></div>`}
         ${lookup.notFound.length ? `<div class="chips not-found">${lookup.notFound.map((w) => `<span class="chip chip-muted" dir="ltr">${escapeHtml(w)}</span>`).join('')}</div>` : ''}
+        ${englishDefinitionHtml(text)}
         ${sentence ? `<blockquote class="sentence" dir="ltr">${escapeHtml(sentence)}</blockquote>` : ''}
         ${existing?.chapter ? `<p class="muted small">${escapeHtml(existing.chapter)}</p>` : ''}
         <div class="btn-row dict-sheet-actions">
@@ -449,15 +461,18 @@ export async function renderReader(container, bookId) {
             : `<button class="btn btn-primary" id="sheet-save">${icon('plus', 18)} افزودن به لایتنر</button>`}
         </div>`;
       bindSenseExpanders(body);
+      bindEnglishDefinitions(body);
       body.querySelector('#sheet-speak').addEventListener('click', () => { if (!speak(text)) toast('تلفظ در دسترس نیست', 'error'); });
+      // تعریف انگلیسی فقط وقتی روی کارت می‌رود که کاربر آن را باز کرده باشد.
+      const readDefinition = () => body.querySelector('details.en-def')?.dataset.definition || '';
       body.querySelector('#sheet-save')?.addEventListener('click', async () => {
-        await saveSelectionWord({ text, cfi, sentence }, meaning);
-        sheet.close();
+        const saved = await saveSelectionWord({ text, cfi, sentence }, meaning, readDefinition());
+        if (saved) sheet.close();
       });
       body.querySelector('#sheet-open-card')?.addEventListener('click', () => openSavedWord(existing.id));
       body.querySelector('#sheet-add-context')?.addEventListener('click', async () => {
-        await saveSelectionWord({ text, cfi, sentence }, meaning);
-        sheet.close();
+        const saved = await saveSelectionWord({ text, cfi, sentence }, meaning, readDefinition());
+        if (saved) sheet.close();
       });
       body.querySelector('#sheet-remove')?.addEventListener('click', async () => {
         await deleteWord(existing.id);
@@ -568,8 +583,8 @@ export async function renderReader(container, bookId) {
         result.querySelector('#tr-copy').addEventListener('click', () => copyText(fa));
         result.querySelector('#tr-save').addEventListener('click', async () => {
           try {
-            await saveSelectionWord({ text, cfi, sentence }, fa);
-            closeTranslatePopup();
+            const saved = await saveSelectionWord({ text, cfi, sentence }, fa);
+            if (saved) closeTranslatePopup();
           } catch (err) {
             toast(err.message || 'خطا در ذخیره', 'error');
           }
@@ -610,6 +625,7 @@ export async function renderReader(container, bookId) {
     body.innerHTML = `
       <div class="dict-sheet-term" dir="ltr">${escapeHtml(word.term)}</div>
       ${meaningHtml(word.meaning)}
+      ${word.definitionEn ? `<div class="saved-def-en"><span class="saved-def-label">تعریف انگلیسی</span><p dir="ltr">${escapeHtml(word.definitionEn)}</p></div>` : ''}
       ${contextsHtml}
       <div class="btn-row dict-sheet-actions">
         <button class="icon-btn" id="saved-speak" aria-label="تلفظ">${icon('volume', 20)}</button>

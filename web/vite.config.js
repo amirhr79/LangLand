@@ -51,7 +51,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,woff2,png,jpg,jpeg,svg,gz,epub,json,webmanifest}'],
-        globIgnores: ['catalog/**/*.epub'],
+        // دیکشنری انگلیسی (حدود ۵ مگابایت) پیش‌بارگذاری نمی‌شود؛ اولین درخواستِ
+        // «تعریف انگلیسی» آن را می‌آورد و بعد در Cache Storage می‌ماند.
+        globIgnores: ['catalog/**/*.epub', 'assets/dictionary-en*.gz'],
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,

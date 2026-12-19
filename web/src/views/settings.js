@@ -1,4 +1,4 @@
-import { store, updateSetting, navigate } from '../lib/store.js';
+import { store, updateSetting } from '../lib/store.js';
 import { exportBackup, importBackup, downloadJson, previewImportData } from '../lib/backup.js';
 import { listWords, listBooks, loadSettings } from '../lib/db.js';
 import { ttsAvailable } from '../lib/tts.js';
@@ -6,10 +6,11 @@ import { CEFR_LEVELS, cefrUserLabel } from '../lib/epubDifficulty.js';
 import { faDigits, formatInterval } from '../lib/text.js';
 import { icon } from '../components/icons.js';
 import { toast, openModal, escapeHtml } from '../components/ui.js';
+import { startOnboarding } from '../components/onboarding.js';
 import iconUrl from '../../../assets/icon.png?url';
 
 function backupStatusHtml(lastBackupAt, now = Date.now()) {
-  if (!lastBackupAt) return `${icon('info', 14)} هنوز پشتیبانی نگرفته‌اید؛ برای امنیت بیشتر هر چند وقت یک‌بار خروجی JSON بگیرید.`;
+  if (!lastBackupAt) return `${icon('info', 14)} هنوز پشتیبان نگرفته‌اید`;
   return `${icon('check', 14)} آخرین پشتیبان: <b>${formatInterval(now - lastBackupAt)} پیش</b>`;
 }
 
@@ -49,133 +50,132 @@ export async function renderSettings(container) {
 
   container.innerHTML = `
     <div class="page settings-page">
-      <div class="page-head"><div><h1>تنظیمات</h1><p class="muted">شخصی‌سازی کتاب‌خوان، مرور و پشتیبان‌گیری</p></div></div>
+      <div class="page-head"><h1>تنظیمات</h1></div>
 
-      <section class="settings-card">
-        <h3>${icon('settings', 18)} ظاهر برنامه</h3>
-        <label>تم برنامه
-          <select id="set-app-theme">
-            <option value="dark" ${s.appTheme === 'dark' ? 'selected' : ''}>تیره</option>
-            <option value="light" ${s.appTheme === 'light' ? 'selected' : ''}>روشن</option>
-          </select>
-        </label>
-        <p class="muted small">این انتخاب در همهٔ بخش‌های برنامه اعمال و روی همین دستگاه ذخیره می‌شود.</p>
-      </section>
-
-      <section class="settings-card">
-        <h3>${icon('book', 18)} کتاب‌خوان</h3>
-        <label class="range-label">اندازهٔ قلم: <b id="font-val">${faDigits(s.readerFontSize)}</b>
-          <input type="range" id="set-font" min="14" max="28" step="1" value="${s.readerFontSize}" />
-        </label>
-        <label class="range-label">فاصلهٔ خطوط کتاب: <b id="lineheight-val">${faDigits(s.readerLineHeight.toFixed(2))}</b>
-          <input type="range" id="set-lineheight" min="1.5" max="2" step="0.05" value="${s.readerLineHeight}" />
-        </label>
-        <label>پس‌زمینه
-          <select id="set-theme">
-            <option value="light" ${s.readerTheme === 'light' ? 'selected' : ''}>روشن</option>
-            <option value="sepia" ${s.readerTheme === 'sepia' ? 'selected' : ''}>کاغذی</option>
-            <option value="dark" ${s.readerTheme === 'dark' ? 'selected' : ''}>تاریک</option>
-          </select>
-        </label>
-        <label>حالت ورق زدن
-          <select id="set-flow">
-            <option value="paginated" ${s.readerFlow === 'paginated' ? 'selected' : ''}>صفحه‌ای</option>
-            <option value="scrolled" ${s.readerFlow === 'scrolled' ? 'selected' : ''}>پیوسته</option>
-          </select>
-        </label>
-      </section>
-
-      <section class="settings-card">
-        <h3>${icon('book', 18)} سطح فعلی زبان برای مقایسه</h3>
-        <label>سطحی که خودتان برای انگلیسی انتخاب می‌کنید
-          <select id="set-target-cefr">
-            <option value="unset" ${s.targetCefrLevel === 'unset' ? 'selected' : ''}>مقایسه نکن</option>
-            ${CEFR_LEVELS.map((level) => `<option value="${level.code}" ${s.targetCefrLevel === level.code ? 'selected' : ''}>${level.code} — ${escapeHtml(level.userLabel)}</option>`).join('')}
-          </select>
-        </label>
-        <p class="muted small">این سطح فقط برای پیام راهنمای مقایسه با برآورد کتاب است؛ آزمون تعیین سطح نیست و دسترسی یا شروع مطالعه را محدود نمی‌کند. سطح کتاب نیز تخمینی از متن است، نه سطح رسمی ناشر.</p>
-      </section>
-
-      <section class="settings-card">
-        <h3>${icon('cards', 18)} لایتنر (FSRS)</h3>
-        <label class="range-label">نرخ یادآوری هدف: <b id="retention-val">${faDigits(Math.round(s.desiredRetention * 100))}٪</b>
-          <input type="range" id="set-retention" min="0.80" max="0.97" step="0.01" value="${s.desiredRetention}" />
-        </label>
-        <p class="muted small">هرچه بالاتر، مرورهای زودتر و بیشتر.</p>
-      </section>
-
-      <section class="settings-card">
-        <h3>${icon('check', 18)} هدف روزانهٔ مرور</h3>
-        <label>تعداد کارت‌های مرورشده در روز
-          <select id="set-daily-goal">
-            <option value="0" ${s.dailyReviewGoal === 0 ? 'selected' : ''}>خاموش</option>
-            <option value="5" ${s.dailyReviewGoal === 5 ? 'selected' : ''}>۵ واژه</option>
-            <option value="10" ${s.dailyReviewGoal === 10 ? 'selected' : ''}>۱۰ واژه</option>
-            <option value="20" ${s.dailyReviewGoal === 20 ? 'selected' : ''}>۲۰ واژه</option>
-            <option value="30" ${s.dailyReviewGoal === 30 ? 'selected' : ''}>۳۰ واژه</option>
-          </select>
-        </label>
-        <p class="muted small">پیشرفت از ثبت واقعی پاسخ‌های مرور امروز محاسبه می‌شود. هر زمان خواستید هدف را خاموش یا عوض کنید؛ روزهای ازدست‌رفته جریمه ندارند.</p>
-      </section>
-
-      <section class="settings-card">
-        <h3>${icon('volume', 18)} تلفظ</h3>
-        <label class="switch-label"><input type="checkbox" id="set-tts" ${s.ttsEnabled ? 'checked' : ''} /> فعال‌سازی تلفظ</label>
-        <label class="range-label">سرعت گفتار: <b id="rate-val">${faDigits(s.speechRate.toFixed(2))}</b>
-          <input type="range" id="set-rate" min="0.3" max="0.8" step="0.05" value="${s.speechRate}" />
-        </label>
-        ${ttsAvailable() ? '' : '<p class="muted small">مرورگر شما از گفتار پشتیبانی نمی‌کند.</p>'}
-      </section>
-
-      <section class="settings-card">
-        <h3>${icon('download', 18)} پشتیبان‌گیری</h3>
-        <p class="muted small">واژه‌ها و پیشرفت مرور را به فایل JSON منتقل کنید (سازگار با نسخهٔ اندروید).</p>
-        <p class="backup-status" id="backup-status">${backupStatusHtml(store.settings.lastBackupAt)}</p>
-        <div class="btn-row">
-          <button class="btn btn-primary" id="export-btn">${icon('download', 18)} خروجی JSON</button>
-          <button class="btn btn-ghost" id="import-btn">${icon('upload', 18)} بازیابی</button>
-          <input type="file" id="import-input" accept=".json,application/json" hidden />
+      <section class="settings-group">
+        <h2 class="settings-group-title">مطالعه</h2>
+        <div class="settings-list">
+          <div class="settings-row">
+            <span class="settings-row-label">سطح زبان</span>
+            <select id="set-target-cefr" class="settings-select">
+              <option value="unset" ${s.targetCefrLevel === 'unset' ? 'selected' : ''}>بدون مقایسه</option>
+              ${CEFR_LEVELS.map((level) => `<option value="${level.code}" ${s.targetCefrLevel === level.code ? 'selected' : ''}>${level.code} — ${escapeHtml(level.userLabel)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="settings-row">
+            <span class="settings-row-label">هدف روزانه</span>
+            <select id="set-daily-goal" class="settings-select">
+              <option value="0" ${s.dailyReviewGoal === 0 ? 'selected' : ''}>خاموش</option>
+              <option value="5" ${s.dailyReviewGoal === 5 ? 'selected' : ''}>۵ واژه</option>
+              <option value="10" ${s.dailyReviewGoal === 10 ? 'selected' : ''}>۱۰ واژه</option>
+              <option value="20" ${s.dailyReviewGoal === 20 ? 'selected' : ''}>۲۰ واژه</option>
+              <option value="30" ${s.dailyReviewGoal === 30 ? 'selected' : ''}>۳۰ واژه</option>
+            </select>
+          </div>
+          <div class="settings-row settings-row-stack">
+            <div class="settings-row-head">
+              <span class="settings-row-label">نرخ یادآوری</span>
+              <b id="retention-val">${faDigits(Math.round(s.desiredRetention * 100))}٪</b>
+            </div>
+            <input type="range" id="set-retention" min="0.80" max="0.97" step="0.01" value="${s.desiredRetention}" />
+          </div>
         </div>
-        <p class="muted small">پیش از بازیابی، خلاصهٔ تغییرات نمایش داده می‌شود و داده‌های فعلی شما حذف نمی‌شوند.</p>
       </section>
 
-      <section class="settings-card">
-        <h3>${icon('sparkles', 18)} ترجمهٔ آنلاین و حریم خصوصی</h3>
-        <p class="muted small">دیکشنری آریانپور روی همین دستگاه جست‌وجو می‌شود و از ترجمهٔ جمله جداست. ترجمه ابتدا مدل محلی مرورگر را امتحان می‌کند؛ اگر آماده نباشد و اجازه داده باشید، تمام متن انتخاب‌شده برای Google Translate و در صورت بی‌پاسخ‌ماندن آن، احتمالاً برای MyMemory فرستاده می‌شود. سرویس مقصد می‌تواند متن را دریافت و طبق سیاست‌های خود پردازش کند؛ زبان‌لند بر مشاهده یا نگهداری آن نزد سرویس بیرونی کنترلی ندارد. این انتخاب روی همین دستگاه ذخیره می‌شود و در پشتیبان نیست.</p>
-        <label>اجازهٔ ارسال متن انتخاب‌شده برای ترجمهٔ آنلاین
-          <select id="set-translation-consent">
-            <option value="unset" ${s.externalTranslationConsent === 'unset' ? 'selected' : ''}>هنوز تصمیم نگرفته‌ام</option>
-            <option value="yes" ${s.externalTranslationConsent === 'yes' ? 'selected' : ''}>اجازه می‌دهم</option>
-            <option value="no" ${s.externalTranslationConsent === 'no' ? 'selected' : ''}>خیر؛ فقط قابلیت‌های محلی</option>
-          </select>
-        </label>
-        <p class="muted small">با انتخاب «خیر»، دیکشنری آفلاین، ذخیرهٔ واژه و مرور همچنان کار می‌کنند؛ ترجمهٔ جمله فقط در صورت آماده‌بودن مدل محلی ممکن است.</p>
+      <section class="settings-group">
+        <h2 class="settings-group-title">تلفظ</h2>
+        <div class="settings-list">
+          <label class="settings-row">
+            <span class="settings-row-label">فعال‌سازی تلفظ</span>
+            <input type="checkbox" id="set-tts" class="settings-switch" ${s.ttsEnabled ? 'checked' : ''} />
+          </label>
+          <div class="settings-row settings-row-stack">
+            <div class="settings-row-head">
+              <span class="settings-row-label">سرعت گفتار</span>
+              <b id="rate-val">${faDigits(s.speechRate.toFixed(2))}</b>
+            </div>
+            <input type="range" id="set-rate" min="0.3" max="0.8" step="0.05" value="${s.speechRate}" />
+          </div>
+          ${ttsAvailable() ? '' : '<p class="settings-note">مرورگر شما از گفتار پشتیبانی نمی‌کند.</p>'}
+        </div>
       </section>
 
-      <section class="settings-card">
-        <h3>${icon('install', 18)} نصب و آفلاین</h3>
-        <p class="local-note">${icon('wifiOff', 16)} کتاب‌ها، واژه‌ها و پیشرفت مرور به‌صورت محلی ذخیره می‌شوند و برنامه برای خواندن و دیکشنری آفلاین کار می‌کند. ترجمهٔ بیرونی اختیاری است و فقط پس از اجازه، متن انتخاب‌شده را ارسال می‌کند.</p>
-        <p class="net-status" id="offline-status"><span class="net-dot"></span><span id="offline-text"></span></p>
-        <button class="btn btn-primary" id="install-btn" hidden>${icon('install', 18)} نصب برنامه</button>
-        <details class="install-guide">
-          <summary>راهنمای نصب برنامه</summary>
-          <ol>
-            <li><b>Chrome (اندروید):</b> منوی سه‌نقطهٔ ⋮ ← «افزودن به صفحهٔ اصلی» یا «نصب برنامه».</li>
-            <li><b>Chrome (دسکتاپ):</b> منوی سه‌نقطهٔ ⋮ ← «نصب برنامه / Save and share ← Install page as app»، یا آیکون نصب در نوار آدرس.</li>
-            <li><b>Safari (آیفون/آیپد):</b> دکمهٔ اشتراک‌گذاری ← «افزودن به صفحهٔ اصلی».</li>
-          </ol>
-          <p class="muted small">پس از نصب، برنامه مانند یک اپ مستقل باز می‌شود و برای ادامهٔ مطالعه به اینترنت نیاز ندارد.</p>
-        </details>
+      <section class="settings-group">
+        <h2 class="settings-group-title">ترجمهٔ آنلاین</h2>
+        <div class="settings-list">
+          <div class="settings-row">
+            <span class="settings-row-label">ارسال متن برای ترجمه</span>
+            <select id="set-translation-consent" class="settings-select">
+              <option value="unset" ${s.externalTranslationConsent === 'unset' ? 'selected' : ''}>تصمیم نگرفته‌ام</option>
+              <option value="yes" ${s.externalTranslationConsent === 'yes' ? 'selected' : ''}>اجازه می‌دهم</option>
+              <option value="no" ${s.externalTranslationConsent === 'no' ? 'selected' : ''}>فقط محلی</option>
+            </select>
+          </div>
+          <details class="settings-more">
+            <summary>حریم خصوصی</summary>
+            <div class="settings-more-body">
+              <p>دیکشنری روی همین دستگاه جست‌وجو می‌شود. با اجازهٔ شما، متن انتخاب‌شده برای ترجمه به Google Translate و در صورت بی‌پاسخ‌ماندن به MyMemory فرستاده می‌شود. این انتخاب روی همین دستگاه ذخیره می‌شود و در پشتیبان نیست.</p>
+            </div>
+          </details>
+        </div>
       </section>
 
-      <section class="settings-card about">
+      <section class="settings-group">
+        <h2 class="settings-group-title">داده‌ها</h2>
+        <div class="settings-list">
+          <div class="settings-row settings-row-stack">
+            <p class="settings-note" id="backup-status">${backupStatusHtml(store.settings.lastBackupAt)}</p>
+            <div class="settings-btn-row">
+              <button class="btn btn-primary btn-small" id="export-btn">${icon('download', 16)} خروجی</button>
+              <button class="btn btn-ghost btn-small" id="import-btn">${icon('upload', 16)} بازیابی</button>
+              <input type="file" id="import-input" accept=".json,application/json" hidden />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-group">
+        <h2 class="settings-group-title">برنامه</h2>
+        <div class="settings-list">
+          <div class="settings-row">
+            <span class="settings-row-label">وضعیت</span>
+            <span class="net-status" id="offline-status"><span class="net-dot"></span><span id="offline-text"></span></span>
+          </div>
+          <div class="settings-row" id="install-row" hidden>
+            <span class="settings-row-label">نصب روی این دستگاه</span>
+            <button class="btn btn-primary btn-small" id="install-btn">${icon('install', 16)} نصب</button>
+          </div>
+          <details class="settings-more">
+            <summary>راهنمای نصب</summary>
+            <div class="settings-more-body">
+              <ul>
+                <li><b>اندروید (Chrome):</b> منوی ⋮ ← «افزودن به صفحهٔ اصلی»</li>
+                <li><b>دسکتاپ (Chrome):</b> منوی ⋮ ← «نصب برنامه»</li>
+                <li><b>آیفون/آیپد (Safari):</b> اشتراک‌گذاری ← «افزودن به صفحهٔ اصلی»</li>
+              </ul>
+            </div>
+          </details>
+          <div class="settings-row">
+            <span class="settings-row-label">راهنمای برنامه</span>
+            <button class="btn btn-ghost btn-small" id="onboarding-again-btn">شروع دوباره</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-about">
         <img src="${iconUrl}" alt="زبان‌لند" class="about-icon" />
-        <h3>زبان‌لند · نسخهٔ وب ۱٫۱</h3>
-        <p class="muted small">یادگیری با کتاب خواندن؛ داده‌ها محلی‌اند و ترجمهٔ آنلاین اختیاری است.</p>
-        <p class="muted small">دیکشنری: فرهنگ انگلیسی–فارسی آریانپور (Aryanpour) · زمان‌بندی: FSRS · کتاب‌خوان: epub.js · قلم: وزیرمتن</p>
-        <p class="muted small">منبع دیکشنری: ilius/aryanpour-tei · ویرایش ۲۰۲۶٫۱۱ · پروانهٔ CC BY-SA 3.0</p>
-        <p class="muted small">${faDigits(words.length)} واژه · ${faDigits(books.length)} کتاب · ${store.dictReady ? faDigits(store.dictCount.toLocaleString('en-US')) + ' مدخل دیکشنری' : ''}</p>
-        <button class="btn btn-ghost btn-small" id="tour-again-btn">${icon('sparkles', 16)} نمایش دوبارهٔ راهنمای شروع</button>
+        <div class="settings-about-text">
+          <b>زبان‌لند</b>
+          <span>نسخهٔ وب ۱٫۱ · ${faDigits(words.length)} واژه · ${faDigits(books.length)} کتاب</span>
+        </div>
+        <details class="settings-more">
+          <summary>منابع و کتابخانه‌ها</summary>
+          <div class="settings-more-body">
+            <p>دیکشنری فارسی: فرهنگ انگلیسی–فارسی آریانپور (ilius/aryanpour-tei، CC BY-SA 3.0)</p>
+            <p>تعریف انگلیسی: Open English WordNet 2026 (CC BY 4.0)</p>
+            <p>زمان‌بندی: FSRS · کتاب‌خوان: epub.js · قلم: وزیرمتن</p>
+          </div>
+        </details>
       </section>
     </div>`;
 
@@ -184,13 +184,8 @@ export async function renderSettings(container) {
     input.addEventListener('input', () => { container.querySelector(valId).textContent = fmt(input.value); });
     input.addEventListener('change', () => updateSetting(key, Number(input.value)));
   };
-  bindRange('#set-font', 'readerFontSize', '#font-val', (v) => faDigits(v));
-  bindRange('#set-lineheight', 'readerLineHeight', '#lineheight-val', (v) => faDigits(Number(v).toFixed(2)));
   bindRange('#set-retention', 'desiredRetention', '#retention-val', (v) => faDigits(Math.round(v * 100)) + '٪');
   bindRange('#set-rate', 'speechRate', '#rate-val', (v) => faDigits(Number(v).toFixed(2)));
-  container.querySelector('#set-app-theme').addEventListener('change', (e) => updateSetting('appTheme', e.target.value));
-  container.querySelector('#set-theme').addEventListener('change', (e) => updateSetting('readerTheme', e.target.value));
-  container.querySelector('#set-flow').addEventListener('change', (e) => updateSetting('readerFlow', e.target.value));
   container.querySelector('#set-target-cefr').addEventListener('change', (e) => updateSetting('targetCefrLevel', e.target.value));
   container.querySelector('#set-tts').addEventListener('change', (e) => updateSetting('ttsEnabled', e.target.checked));
   container.querySelector('#set-daily-goal').addEventListener('change', (e) => updateSetting('dailyReviewGoal', Number(e.target.value)));
@@ -237,30 +232,30 @@ export async function renderSettings(container) {
     const online = navigator.onLine;
     if (dot) dot.classList.toggle('online', online);
     if (text) {
-      text.textContent = online
-        ? 'آنلاین هستید — برنامه پس از اولین بارگذاری کامل، بدون اینترنت هم کار می‌کند.'
-        : 'آفلاین هستید — برنامه از حافظهٔ همین دستگاه اجرا می‌شود و کاملاً کار می‌کند.';
+      text.textContent = online ? 'آنلاین' : 'آفلاین';
     }
   };
   updateOnline();
   window.addEventListener('online', updateOnline);
   window.addEventListener('offline', updateOnline);
 
+  const installRow = container.querySelector('#install-row');
   const installBtn = container.querySelector('#install-btn');
   if (store.installPrompt) {
-    installBtn.hidden = false;
+    installRow.hidden = false;
     installBtn.addEventListener('click', async () => {
       store.installPrompt.prompt();
       const choice = await store.installPrompt.userChoice;
       if (choice.outcome === 'accepted') toast('برنامه نصب شد');
       store.installPrompt = null;
-      installBtn.hidden = true;
+      installRow.hidden = true;
     });
   }
 
-  container.querySelector('#tour-again-btn').addEventListener('click', async () => {
-    await updateSetting('tourDone', false);
-    navigate('#/library');
+  container.querySelector('#onboarding-again-btn').addEventListener('click', async () => {
+    await updateSetting('onboardingSignals', '');
+    await updateSetting('onboardingDone', false);
+    startOnboarding({ index: 0 }).catch((err) => console.error(err));
   });
 
   return () => {

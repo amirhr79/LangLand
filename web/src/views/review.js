@@ -1,4 +1,4 @@
-import { dueWords, recordReview, deleteWord, getWord, getBook } from '../lib/db.js';
+import { dueWords, recordReview, deleteWord, getWord, getBook, wordsInFolder, listWordFolders, UNFILED_WORD_FOLDER_ID } from '../lib/db.js';
 import { navigate } from '../lib/store.js';
 import { review, previewIntervals, Rating, State, RATING_META } from '../lib/fsrs.js';
 import { formatInterval, faDigits } from '../lib/text.js';
@@ -9,6 +9,7 @@ import { toast, escapeHtml, emptyState, confirmDialog, isDialogOpen, isEditableT
 import { openWordDetail } from '../components/wordDetail.js';
 import { findOtherBookExamples } from '../lib/bookExamples.js';
 import { mergeContexts } from '../lib/wordMerge.js';
+import { noteOnboardingSignal } from '../components/onboarding.js';
 
 const STATE_META = {
   [State.New]: { label: 'جدید', cls: 'st-new' },
@@ -42,8 +43,11 @@ export function highlightTerm(sentence, term) {
 }
 const MAX_ATTEMPTS = 6;
 
-export async function renderReview(container) {
-  let queue = await dueWords(); // مرتب بر اساس سررسید
+export async function renderReview(container, folderId = '') {
+  const folder = folderId ? (folderId === UNFILED_WORD_FOLDER_ID ? 'بدون پوشه' : (await listWordFolders()).find((item) => item.id === folderId)?.name || '') : '';
+  const scope = folderId ? await wordsInFolder(folderId) : await dueWords();
+  let queue = folderId ? scope.filter((word) => word.due <= Date.now()).sort((a, b) => a.due - b.due || a.createdAt - b.createdAt) : scope; // مرتب بر اساس سررسید
+  const leitnerRoute = folderId ? `#/leitner/${encodeURIComponent(folderId)}` : '#/leitner';
   // نام کتاب مبدأ هر واژه کنارش می‌ماند تا معنی هرگز از زمینهٔ متن جدا نشود.
   for (const w of queue) {
     if (!w.bookTitle && w.bookId) w.bookTitle = (await getBook(w.bookId))?.title || '';
@@ -54,6 +58,7 @@ export async function renderReview(container) {
   const nextDues = [];
   let answered = 0;
   let revealed = false;
+  let hintShown = false;
   let finished = false;
   let waitTimer = null;
   // حالت صفحه: 'card' | 'waiting' | 'summary' | 'empty' — میان‌برها فقط در حالت مناسب کار می‌کنند
@@ -89,15 +94,20 @@ export async function renderReview(container) {
     const reviewContexts = mergeContexts(word.contexts || [], (!word.contexts?.length && (word.sentence || word.bookTitle || word.chapter)) ? [{
       bookId: word.bookId ?? 0, bookTitle: word.bookTitle || '', chapter: word.chapter || '', sentence: word.sentence || '', cfi: word.cfi || null,
     }] : []);
-    const contextHtml = reviewContexts.length ? `
+    const savedContexts = reviewContexts.filter((context) => context.sentence || context.bookTitle || context.chapter);
+    const contextCards = () => savedContexts.map((context) => `<article class="saved-context">
+          ${context.sentence ? `<blockquote class="sentence fc-sentence" dir="ltr">${highlightTerm(context.sentence, word.term)}</blockquote>` : ''}
+          ${(context.bookTitle || context.chapter) ? `<span class="flashcard-book fc-book">${icon('book', 13)} ${escapeHtml(context.bookTitle || 'کتاب حذف‌شده یا نامشخص')}${context.chapter && context.chapter !== context.bookTitle ? ` · ${escapeHtml(context.chapter)}` : ''}</span>` : ''}
+        </article>`).join('');
+    // پشت کارت فقط معنی و جملهٔ همان متن را نشان می‌دهد تا شلوغ نشود
+    const answerContextHtml = savedContexts.length ? `
       <div class="fc-context">
-        <span class="fc-context-label">${icon('book', 13)} زمینهٔ واژه در متن</span>
-        ${reviewContexts.map((context) => `<article class="saved-context">
-          ${context.sentence ? `<blockquote class="sentence fc-sentence" dir="ltr">${revealed ? escapeHtml(context.sentence) : clozeSentence(context.sentence, word.term)}</blockquote>` : ''}
-          ${(context.bookTitle || context.chapter) ? `<span class="flashcard-book fc-book">${icon('book', 13)} ${escapeHtml(context.bookTitle || 'کتاب حذف‌شده یا نامشخص')}${context.chapter ? ` · ${escapeHtml(context.chapter)}` : ''}</span>` : ''}
-        </article>`).join('')}
+        <span class="fc-context-label">${icon('book', 13)} در متن</span>
+        ${contextCards()}
       </div>` : '';
-    const examplesHtml = revealed ? '<section class="book-examples" id="book-examples" aria-live="polite"><b>در کتاب‌های دیگر</b><p class="muted small">در حال جست‌وجوی محدود در EPUBهای واردشدهٔ دیگر…</p></section>' : '';
+    const hintHtml = hintShown ? (savedContexts.length
+      ? `<div class="fc-context fc-hint">${contextCards()}</div>`
+      : '<p class="recall-prompt">برای این واژه جملهٔ زمینه‌ای ثبت نشده است.</p>') : '';
     container.innerHTML = `
       <div class="review-screen">
         <header class="review-top">
@@ -105,12 +115,8 @@ export async function renderReview(container) {
           <div class="review-progress"><div class="review-progress-bar" style="width:${progress}%"></div></div>
           <span class="review-count">${faDigits(answered + 1)} از ${faDigits(answered + remaining)}</span>
         </header>
-        <div class="flashcard ${revealed ? 'revealed' : ''}" id="flashcard" tabindex="0" role="button" aria-label="نمایش معنی">
-          <div class="flashcard-meta">
-            <span class="state-badge ${st.cls}">${st.label}</span>
-            <span class="flashcard-reps">${icon('refresh', 13)} ${faDigits(word.reps ?? 0)}</span>
-            ${word.bookTitle ? `<span class="flashcard-book">${icon('book', 13)} ${escapeHtml(word.bookTitle)}</span>` : ''}
-          </div>
+        <div class="review-stage">
+          <div class="flashcard ${revealed ? 'revealed' : ''}" id="flashcard" ${revealed ? 'role="group" aria-label="کارت مرور"' : 'role="button" tabindex="0" aria-label="کارت مرور؛ برای دیدن پاسخ لمس کنید"'}>
           ${revealed ? `
             <div class="fc-head">
               <h2 dir="ltr">${escapeHtml(word.term)}</h2>
@@ -118,15 +124,34 @@ export async function renderReview(container) {
             </div>
             <div class="flashcard-back">
               ${meaningHtml(word.meaning)}
-              ${contextHtml}
-              ${examplesHtml}
+              ${answerContextHtml}
             </div>
+            <details class="review-details" id="review-details">
+              <summary>جزئیات و نمونه‌های بیشتر</summary>
+              <div class="review-details-body">
+                <div class="review-meta-grid">
+                  <span class="state-badge ${st.cls}">${st.label}</span>
+                  <span class="flashcard-reps">${icon('refresh', 13)} ${faDigits(word.reps ?? 0)} مرور</span>
+                  ${folder ? `<span class="review-folder">${icon('folder', 13)} ${escapeHtml(folder)}</span>` : ''}
+                  ${word.bookTitle ? `<span class="flashcard-book">${icon('book', 13)} ${escapeHtml(word.bookTitle)}</span>` : ''}
+                </div>
+                <section class="book-examples" id="book-examples" aria-live="polite"><p class="muted small">برای جست‌وجو در کتاب‌های دیگر، این بخش را باز کنید.</p></section>
+              </div>
+            </details>
           ` : `
             <div class="flashcard-front">
-              ${contextHtml || '<p class="recall-prompt">واژهٔ موردنظر را به خاطر بیاورید.</p>'}
-              <span class="flashcard-hint">برای آشکارکردن پاسخ و معنی لمس کنید</span>
+              <div class="review-front-body">
+                <h2 class="review-prompt-word" dir="ltr">${escapeHtml(word.term)}</h2>
+                ${hintHtml}
+              </div>
             </div>
           `}
+          </div>
+          ${revealed ? '' : `
+            <div class="review-front-foot">
+              <button class="hint-trigger" id="show-hint" type="button" aria-expanded="${hintShown}">${icon('lamp', 15)}<span>راهنمایی</span></button>
+              <span class="flip-cue">برای دیدن پاسخ، کارت را لمس کنید</span>
+            </div>`}
         </div>
         ${revealed ? `
           <div class="rating-row">
@@ -137,29 +162,45 @@ export async function renderReview(container) {
                 <span class="rating-key">${faDigits(RATING_META[r].key)}</span>
               </button>`).join('')}
           </div>
-          <p class="review-keys">کلید <b>Space</b> نمایش پاسخ · کلیدهای <b>${faDigits(1)}</b> تا <b>${faDigits(4)}</b> برای ارزیابی</p>
+          <p class="review-keys">کلید <b>Space</b> برای دیدن پاسخ · کلیدهای <b>${faDigits(1)}</b> تا <b>${faDigits(4)}</b> برای ارزیابی</p>
           <div class="review-tools">
             <button class="btn btn-ghost btn-small" id="review-edit">${icon('edit', 16)} ویرایش</button>
             <button class="btn btn-ghost btn-small" id="review-delete">${icon('trash', 16)} حذف</button>
-          </div>` : `<p class="review-tip">پس از دیدن معنی، میزان یادآوری خود را انتخاب کنید.</p>`}
+          </div>` : ''}
       </div>`;
 
-    container.querySelector('#review-exit').addEventListener('click', () => navigate('#/leitner'));
+    container.querySelector('#review-exit').addEventListener('click', () => navigate(leitnerRoute));
     container.querySelector('#review-speak')?.addEventListener('click', (e) => { e.stopPropagation(); if (!speak(word.term)) toast('تلفظ در دسترس نیست', 'error'); });
-    if (revealed) {
+    const details = container.querySelector('#review-details');
+    details?.addEventListener('toggle', () => {
+      // جست‌وجو در کتاب‌های دیگر سنگین است؛ فقط وقتی کاربر خودش بخواهد انجام می‌شود
+      if (!details.open || details.dataset.loaded) return;
+      details.dataset.loaded = '1';
       const examples = container.querySelector('#book-examples');
+      examples.innerHTML = '<p class="muted small">در حال جست‌وجو در کتاب‌های دیگر…</p>';
       const sourceBookIds = [...new Set([word.bookId, ...(word.contexts || []).map((context) => context.bookId)].filter((id) => id > 0))];
       findOtherBookExamples(word.term, sourceBookIds).then((items) => {
         if (!examples?.isConnected) return;
-        examples.innerHTML = `<b>در کتاب‌های دیگر</b><p class="muted small">جست‌وجو فقط در EPUBهای دیگرِ واردشدهٔ شماست (حداکثر ۸ کتاب، ۵۰ بخش آغازین و ۱۰۰٬۰۰۰ نویسه از هر کتاب)؛ کتاب مربوط به این کارت و کتاب نمونهٔ داخلی کنار گذاشته می‌شوند. حداکثر ۳ نمونه نشان داده می‌شود.</p>${items.length
+        examples.innerHTML = items.length
           ? items.map((item) => `<article class="book-example"><span class="flashcard-book">${icon('book', 13)} ${escapeHtml(item.bookTitle)}${item.chapter ? ` · ${escapeHtml(item.chapter)}` : ''}</span><blockquote class="sentence" dir="ltr">${highlightTerm(item.sentence, word.term)}</blockquote></article>`).join('')
-          : '<p class="muted small">در محدودهٔ بررسی‌شده (حداکثر ۸ EPUB دیگر، ۵۰ بخش آغازین و ۱۰۰٬۰۰۰ نویسه از هرکدام) نمونه‌ای پیدا نشد؛ ممکن است واژه در بخش‌های بررسی‌نشده باشد.</p>'}`;
+          : '<p class="muted small">در محدودهٔ بررسی‌شده (حداکثر ۸ EPUB دیگر، ۵۰ بخش آغازین و ۱۰۰٬۰۰۰ نویسه از هرکدام) نمونه‌ای پیدا نشد.</p>';
       }).catch(() => {
-        if (examples?.isConnected) examples.innerHTML = '<b>در کتاب‌های دیگر</b><p class="muted small">جست‌وجو کامل نشد؛ می‌توانی بعداً دوباره مرور کنی.</p>';
+        if (examples?.isConnected) examples.innerHTML = '<p class="muted small">جست‌وجو کامل نشد؛ می‌توانی بعداً دوباره مرور کنی.</p>';
       });
-    }
+    });
     const card = container.querySelector('#flashcard');
-    card.addEventListener('click', () => { if (!revealed) { revealed = true; draw(); } });
+    card?.addEventListener('click', (event) => {
+      if (revealed) return;
+      if (event.target.closest('button, a, input, textarea, select, summary')) return;
+      revealed = true;
+      draw();
+    });
+    container.querySelector('#show-hint')?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      hintShown = !hintShown;
+      draw();
+      container.querySelector('#show-hint')?.focus();
+    });
     container.querySelectorAll('[data-rate]').forEach((btn) => btn.addEventListener('click', () => rate(Number(btn.dataset.rate))));
     container.querySelector('#review-edit')?.addEventListener('click', () => {
       openWordDetail(word.id, {
@@ -179,6 +220,7 @@ export async function renderReview(container) {
       // ممکن است در این فاصله صف تغییر کرده باشد؛ فقط همین واژه حذف شود
       queue = queue.filter((w) => w.id !== word.id);
       revealed = false;
+      hintShown = false;
       toast('واژه حذف شد');
       draw();
     });
@@ -201,12 +243,12 @@ export async function renderReview(container) {
           <div class="review-waiting">
             ${icon('refresh', 48)}
             <h2>کارت بعدی به‌زودی آماده می‌شود</h2>
-            <p class="muted">برای تثبیت یادگیری، کمی صبر کنید.</p>
+          <p class="muted">${folder ? `مرور پوشهٔ «${escapeHtml(folder)}» · ` : ''}برای تثبیت یادگیری، کمی صبر کنید.</p>
             <div class="waiting-count">${formatInterval(wait)}</div>
             <button class="btn btn-primary" id="wait-skip">${icon('play', 18)} ادامهٔ زودهنگام</button>
           </div>
         </div>`;
-      container.querySelector('#review-exit').addEventListener('click', () => navigate('#/leitner'));
+      container.querySelector('#review-exit').addEventListener('click', () => navigate(leitnerRoute));
       // ادامهٔ زودهنگام: همین کارت یک بار پیش از موعد نمایش داده می‌شود
       // (قبلاً فقط همان صفحهٔ انتظار دوباره رسم می‌شد)
       container.querySelector('#wait-skip').addEventListener('click', () => { clearWait(); earlyId = word.id; revealed = false; draw(); });
@@ -238,6 +280,7 @@ export async function renderReview(container) {
     }
     rating = false;
     if (disposed) return;
+    noteOnboardingSignal('reviewed');
     // کارت فقط پس از ذخیرهٔ موفق از صف برداشته می‌شود
     if (queue[0]?.id === word.id) queue.shift();
     else queue = queue.filter((w) => w.id !== word.id);
@@ -253,6 +296,7 @@ export async function renderReview(container) {
       insertByDue(record);
     }
     revealed = false;
+    hintShown = false;
     draw();
   }
 
@@ -272,7 +316,7 @@ export async function renderReview(container) {
         <div class="review-summary">
           ${icon('sparkles', 56)}
           <h2>مرور تمام شد!</h2>
-          <p class="muted">${faDigits(seen.size)} واژه · ${faDigits(total)} پاسخ</p>
+          <p class="muted">${faDigits(seen.size)} واژه · ${faDigits(total)} پاسخ${folder ? ` · پوشهٔ ${escapeHtml(folder)}` : ''}</p>
           <p class="muted small">${nextDueText}</p>
           <div class="summary-accuracy"><b>${faDigits(pct)}٪</b><span>یادآوری موفق</span></div>
           <div class="summary-counts">
@@ -281,14 +325,16 @@ export async function renderReview(container) {
           <button class="btn btn-primary" id="summary-done">${icon('check', 18)} بازگشت به لایتنر</button>
         </div>
       </div>`;
-    container.querySelector('#summary-done').addEventListener('click', () => navigate('#/leitner'));
+    container.querySelector('#summary-done').addEventListener('click', () => navigate(leitnerRoute));
   }
 
   function onKey(e) {
     if (finished || e.repeat || e.defaultPrevented) return;
     // وقتی مودال/شیت باز است یا کاربر در فیلد متنی تایپ می‌کند، میان‌برها غیرفعال‌اند
     if (isDialogOpen() || isEditableTarget(e.target)) return;
-    if (e.key === 'Escape') { navigate('#/leitner'); return; }
+    if (e.key === 'Escape') { navigate(leitnerRoute); return; }
+    // دکمه‌های راهنما و پاسخ با Space/Enter رفتار بومی خودشان را دارند.
+    if (e.target.closest?.('button') && [' ', 'Enter'].includes(e.key)) return;
     if (mode !== 'card') return;
     if (!revealed && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); revealed = true; draw(); return; }
     if (revealed && ['1', '2', '3', '4'].includes(e.key)) { e.preventDefault(); rate(Number(e.key)); }
@@ -297,7 +343,7 @@ export async function renderReview(container) {
 
   if (!queue.length) {
     container.innerHTML = `<div class="review-screen">${emptyState('cards', 'مروری برای الان نیست', 'کارت‌های سررسیدشده اینجا نمایش داده می‌شوند.')}<button class="btn btn-primary" id="empty-back">بازگشت</button></div>`;
-    container.querySelector('#empty-back').addEventListener('click', () => navigate('#/leitner'));
+    container.querySelector('#empty-back').addEventListener('click', () => navigate(leitnerRoute));
   } else {
     draw();
   }

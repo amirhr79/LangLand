@@ -1,4 +1,4 @@
-import { listWords, listBooks, importWords, loadSettings, setSetting, updateBook } from './db.js';
+import { listWords, listBooks, listWordFolders, listWordFolderMemberships, importWordFolders, ensureGeneralWordFolder, importWords, loadSettings, setSetting, updateBook } from './db.js';
 import { normalizeTerm } from './text.js';
 import { State } from './fsrs.js';
 import { mergeContexts } from './wordMerge.js';
@@ -7,11 +7,19 @@ export async function exportBackup() {
   const words = await listWords();
   const books = await listBooks();
   const settings = await loadSettings();
+  const folders = await listWordFolders();
+  const memberships = await listWordFolderMemberships();
+  const foldersByWord = new Map();
+  for (const membership of memberships) {
+    const ids = foldersByWord.get(Number(membership.wordId)) || [];
+    ids.push(membership.folderId);
+    foldersByWord.set(Number(membership.wordId), ids);
+  }
   const titles = new Map(books.map((b) => [b.id, b.title]));
   const fileNames = new Map(books.map((b) => [b.id, b.fileName || '']));
   const data = {
     app: 'langland',
-    version: 2,
+    version: 3,
     preferences: {
       dailyReviewGoal: settings.dailyReviewGoal,
       targetCefrLevel: settings.targetCefrLevel || 'unset',
@@ -24,9 +32,12 @@ export async function exportBackup() {
       })),
     },
     exportedAt: new Date().toISOString(),
+    folders,
     words: words.map((w) => ({
       term: w.term,
+      folderIds: foldersByWord.get(Number(w.id)) || [],
       meaning: w.meaning,
+      definitionEn: w.definitionEn || '',
       sentence: w.sentence,
       bookTitle: w.bookTitle || (w.bookId ? titles.get(w.bookId) ?? null : null),
       chapter: w.chapter || null,
@@ -53,7 +64,7 @@ export async function exportBackup() {
   return JSON.stringify(data, null, 2);
 }
 
-const SUPPORTED_VERSION = 2;
+const SUPPORTED_VERSION = 3;
 const MAX_TEXT = 20000;
 // بازهٔ معقول برای زمان‌ها (میلی‌ثانیه از ۱۹۷۰): ۲۰۰۰ تا ۲۲۰۰ میلادی
 const MIN_TIME = Date.UTC(2000, 0, 1);
@@ -189,8 +200,11 @@ export function parseBackup(jsonStr, books = [], now = Date.now()) {
     const base = {
       bookId,
       term,
+      folderIds: Array.isArray(item.folderIds) ? [...new Set(item.folderIds.filter((id) => typeof id === 'string').slice(0, 100))] : [],
+      preserveUnfiled: version >= 3 && Array.isArray(item.folderIds) && item.folderIds.length === 0,
       lookupKey: key,
       meaning: text(item.meaning),
+      definitionEn: text(item.definitionEn),
       sentence: text(item.sentence),
       chapter: text(item.chapter),
       contexts: mergeContexts(Array.isArray(item.contexts) && item.contexts.length
@@ -254,7 +268,7 @@ export function parseBackup(jsonStr, books = [], now = Date.now()) {
     targetCefrLevel: ['unset', ...CEFR_CODES].includes(data.preferences?.targetCefrLevel) ? data.preferences.targetCefrLevel : null,
     bookLevelPreferences: validatedBookLevelPreferences(data.preferences?.bookLevelPreferences),
   };
-  return { records, rejected, reset, preferences };
+  return { records, rejected, reset, preferences, folders: Array.isArray(data.folders) ? data.folders.slice(0, 1000) : [], version };
 }
 
 /**
@@ -263,7 +277,13 @@ export function parseBackup(jsonStr, books = [], now = Date.now()) {
  */
 export async function importBackup(jsonStr) {
   const books = await listBooks();
-  const { records, rejected, reset, preferences } = parseBackup(jsonStr, books);
+  const { records, rejected, reset, preferences, folders, version } = parseBackup(jsonStr, books);
+  const aliases = await importWordFolders(folders);
+  await ensureGeneralWordFolder();
+  for (const record of records) {
+    record.folderIds = record.folderIds.map((id) => aliases.get(id) || id).filter(Boolean);
+    if (!record.folderIds.length && version < 3) record.folderIds = ['system:general'];
+  }
   const result = await importWords(records);
   // رضایت ترجمه به‌صورت محلی و آگاهانه مدیریت می‌شود و از فایل دیگری منتقل نمی‌شود.
   if (preferences.dailyReviewGoal != null) await setSetting('dailyReviewGoal', preferences.dailyReviewGoal);
